@@ -162,6 +162,53 @@
       max-width: none;
     }
 
+    .reflow-footer-nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-top: 28px;
+      padding-top: 16px;
+      border-top: 1px solid rgba(15, 23, 42, 0.1);
+    }
+
+    .theme-dark .reflow-footer-nav {
+      border-top-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .reflow-nav-btn {
+      flex: 1;
+      padding: 12px 14px;
+      border-radius: 12px;
+      font-size: 13px;
+      font-weight: 600;
+      text-align: center;
+      background: #f1f5f9;
+      color: #0f172a;
+      border: none;
+      cursor: pointer;
+    }
+
+    .reflow-nav-btn:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+
+    .reflow-nav-btn.primary {
+      background: #0f172a;
+      color: #ffffff;
+    }
+
+    .theme-dark .reflow-nav-btn {
+      background: #1e293b;
+      color: #e2e8f0;
+    }
+
+    .theme-dark .reflow-nav-btn.primary {
+      background: #2563eb;
+      color: #ffffff;
+    }
+
     .pdf-page-wrap {
       position: relative;
       display: block;
@@ -1352,6 +1399,36 @@
           article.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">このページには抽出できるテキストがありませんでした。「1社めくり」または「縦スクロール」に切り替えてご覧ください。</p>`;
         }
 
+        // Inline end-of-page navigation (appears only after scrolling to the end, never floats over text)
+        if (state.totalPages > 1) {
+          const nav = document.createElement("div");
+          nav.className = "reflow-footer-nav";
+
+          const prevBtn = document.createElement("button");
+          prevBtn.type = "button";
+          prevBtn.className = "reflow-nav-btn";
+          prevBtn.textContent = "← 前のページ";
+          prevBtn.disabled = safePage <= 1;
+          prevBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (state.currentPage > 1) goToPage(state.currentPage - 1);
+          });
+
+          const nextBtn = document.createElement("button");
+          nextBtn.type = "button";
+          nextBtn.className = "reflow-nav-btn primary";
+          nextBtn.textContent = "次のページ →";
+          nextBtn.disabled = safePage >= state.totalPages;
+          nextBtn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            if (state.currentPage < state.totalPages) goToPage(state.currentPage + 1);
+          });
+
+          nav.appendChild(prevBtn);
+          nav.appendChild(nextBtn);
+          article.appendChild(nav);
+        }
+
         reflowStage.innerHTML = "";
         reflowStage.appendChild(article);
         readerViewport.scrollTop = 0;
@@ -1936,24 +2013,31 @@
       }
     });
 
-    // Reflow mode: horizontal swipe turns pages, tap toggles HUD
+    // Reflow mode: forgiving horizontal swipe + left/right edge tap turns pages, center tap toggles HUD
     let reflowTouchX = 0;
     let reflowTouchY = 0;
     let reflowTouchTime = 0;
+    let reflowSwiped = false;
+    let reflowTouchOnScrollableTable = false;
+
     reflowStage.addEventListener("touchstart", (e) => {
       if (e.touches.length === 1) {
         reflowTouchX = e.touches[0].clientX;
         reflowTouchY = e.touches[0].clientY;
         reflowTouchTime = Date.now();
+        reflowSwiped = false;
+        const vis = e.target && e.target.closest ? e.target.closest(".reflow-visual-wrap") : null;
+        reflowTouchOnScrollableTable = !!(vis && vis.scrollWidth > vis.clientWidth + 4);
       }
     }, { passive: true });
+
     reflowStage.addEventListener("touchend", (e) => {
-      if (!state.pdfDoc || e.changedTouches.length !== 1) return;
-      if (e.target && e.target.closest(".reflow-visual-wrap")) return;
+      if (!state.pdfDoc || e.changedTouches.length !== 1 || reflowTouchOnScrollableTable) return;
       const dx = e.changedTouches[0].clientX - reflowTouchX;
       const dy = e.changedTouches[0].clientY - reflowTouchY;
       const dt = Date.now() - reflowTouchTime;
-      if (dt < 450 && Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+      if (dt < 750 && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        reflowSwiped = true;
         if (dx < 0 && state.currentPage < state.totalPages) {
           goToPage(state.currentPage + 1);
         } else if (dx > 0 && state.currentPage > 1) {
@@ -1961,9 +2045,27 @@
         }
       }
     }, { passive: true });
+
     reflowStage.addEventListener("click", (e) => {
-      if (!state.pdfDoc || e.target.closest("a") || e.target.closest(".reflow-visual-wrap")) return;
-      setHudVisible(!state.hudVisible);
+      if (!state.pdfDoc || reflowSwiped) {
+        reflowSwiped = false;
+        return;
+      }
+      if (e.target.closest("a") || e.target.closest(".reflow-visual-wrap") || e.target.closest("button")) return;
+      if (state.hudVisible) {
+        setHudVisible(false);
+        return;
+      }
+      const vw = window.innerWidth;
+      if (e.clientX < vw * 0.2) {
+        if (state.currentPage > 1) goToPage(state.currentPage - 1);
+        return;
+      }
+      if (e.clientX > vw * 0.8) {
+        if (state.currentPage < state.totalPages) goToPage(state.currentPage + 1);
+        return;
+      }
+      setHudVisible(true);
     });
 
     window.addEventListener("keydown", (e) => {
