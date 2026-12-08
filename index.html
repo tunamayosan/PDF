@@ -64,8 +64,7 @@
     }
 
     #readerViewport.scroll-mode {
-      overflow-y: auto;
-      overflow-x: hidden;
+      overflow: auto;
       -webkit-overflow-scrolling: touch;
     }
 
@@ -92,11 +91,75 @@
       display: block;
       width: 100%;
       padding: 0 0 24px 0;
+      transform-origin: 0 0;
       will-change: transform;
+      touch-action: pan-x pan-y;
     }
 
     #scrollStage > .pdf-page-wrap {
       margin-bottom: 10px;
+    }
+
+    #reflowStage {
+      width: 100%;
+      min-height: 100%;
+      padding: 18px 18px 44px 18px;
+      touch-action: pan-y;
+    }
+
+    .reflow-article {
+      max-width: 680px;
+      margin: 0 auto;
+      color: #0f172a;
+      line-height: 1.75;
+      word-break: break-word;
+      overflow-wrap: anywhere;
+    }
+
+    .theme-dark .reflow-article {
+      color: #e2e8f0;
+    }
+
+    .reflow-heading {
+      font-weight: 700;
+      line-height: 1.4;
+      margin-top: 1.15em;
+      margin-bottom: 0.45em;
+      color: #0f172a;
+    }
+
+    .reflow-heading:first-child {
+      margin-top: 0;
+    }
+
+    .theme-dark .reflow-heading {
+      color: #93c5fd;
+    }
+
+    .reflow-paragraph {
+      margin-bottom: 0.85em;
+    }
+
+    .reflow-visual-wrap {
+      margin: 14px -6px;
+      padding: 6px;
+      background: #ffffff;
+      border-radius: 10px;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .reflow-visual-wrap img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 4px;
+    }
+
+    .reflow-visual-wrap.zoomed img {
+      width: 175%;
+      max-width: none;
     }
 
     .pdf-page-wrap {
@@ -250,6 +313,7 @@
     </div>
 
     <div id="scrollStage" class="hidden"></div>
+    <div id="reflowStage" class="hidden"></div>
 
     <div id="loadingOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-white/80 backdrop-blur-sm">
       <div class="flex flex-col items-center gap-3 px-6 py-4 rounded-2xl bg-slate-900 text-white shadow-xl">
@@ -313,8 +377,9 @@
 
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
         <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
-          <button id="modeSwipe" type="button" class="px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm transition">1社めくり</button>
-          <button id="modeScroll" type="button" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">縦スクロール</button>
+          <button id="modeSwipe" type="button" class="px-2 py-1 rounded-md bg-white text-slate-900 shadow-sm transition">1社めくり</button>
+          <button id="modeScroll" type="button" class="px-2 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">縦スクロール</button>
+          <button id="modeReflow" type="button" class="px-2 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">スマホ読み</button>
         </div>
 
         <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
@@ -610,7 +675,8 @@
       panX: 0,
       panY: 0,
       scrollPanX: 0,
-      scrollPageW: 0
+      scrollPageW: 0,
+      reflowFontSize: parseInt(storageGet("purepdf_reflowFont", "17"), 10) || 17
     };
 
     const welcomeScreen = document.getElementById("welcomeScreen");
@@ -622,6 +688,7 @@
     const singleCanvas = document.getElementById("singleCanvas");
     const singleAnnotations = document.getElementById("singleAnnotations");
     const scrollStage = document.getElementById("scrollStage");
+    const reflowStage = document.getElementById("reflowStage");
     const loadingOverlay = document.getElementById("loadingOverlay");
     const loadingText = document.getElementById("loadingText");
     const toastEl = document.getElementById("toastEl");
@@ -637,6 +704,7 @@
 
     const modeSwipeBtn = document.getElementById("modeSwipe");
     const modeScrollBtn = document.getElementById("modeScroll");
+    const modeReflowBtn = document.getElementById("modeReflow");
     const fitPageBtn = document.getElementById("fitPage");
     const fitWidthBtn = document.getElementById("fitWidth");
 
@@ -705,9 +773,10 @@
       pageSlider.max = String(Math.max(1, state.totalPages));
       pageSlider.value = String(state.currentPage);
       pageIndicator.textContent = `${state.currentPage} / ${state.totalPages}`;
-      zoomLabel.textContent = `${Math.round(state.zoomMultiplier * 100)}%`;
+      zoomLabel.textContent = state.viewMode === "reflow"
+        ? `${state.reflowFontSize}px`
+        : `${Math.round(state.zoomMultiplier * 100)}%`;
 
-      // Update ultra-thin edge progress bar
       if (state.pdfDoc && state.totalPages > 0 && state.showEdgeProgress) {
         const pct = Math.max(0, Math.min(100, (state.currentPage / state.totalPages) * 100));
         edgeProgressFill.style.width = `${pct}%`;
@@ -719,17 +788,15 @@
       const activeCls = ["bg-white", "text-slate-900", "shadow-sm"];
       const inactiveCls = ["text-slate-600"];
 
-      if (state.viewMode === "swipe") {
-        modeSwipeBtn.classList.add(...activeCls);
-        modeSwipeBtn.classList.remove(...inactiveCls);
-        modeScrollBtn.classList.remove(...activeCls);
-        modeScrollBtn.classList.add(...inactiveCls);
-      } else {
-        modeScrollBtn.classList.add(...activeCls);
-        modeScrollBtn.classList.remove(...inactiveCls);
-        modeSwipeBtn.classList.remove(...activeCls);
-        modeSwipeBtn.classList.add(...inactiveCls);
-      }
+      [modeSwipeBtn, modeScrollBtn, modeReflowBtn].forEach((b) => {
+        b.classList.remove(...activeCls);
+        b.classList.add(...inactiveCls);
+      });
+      const activeModeBtn = state.viewMode === "swipe"
+        ? modeSwipeBtn
+        : (state.viewMode === "scroll" ? modeScrollBtn : modeReflowBtn);
+      activeModeBtn.classList.add(...activeCls);
+      activeModeBtn.classList.remove(...inactiveCls);
 
       if (state.fitMode === "page") {
         fitPageBtn.classList.add(...activeCls);
@@ -896,13 +963,14 @@
       }
     }
 
-    async function buildScrollMode() {
+    async function buildScrollMode(scrollAnchor = null) {
       if (!state.pdfDoc) return;
       if (state.scrollObserver) {
         state.scrollObserver.disconnect();
         state.scrollObserver = null;
       }
       state.renderedScrollPages.clear();
+      scrollStage.style.transform = "";
       scrollStage.innerHTML = "";
 
       const firstPage = await state.pdfDoc.getPage(1);
@@ -914,7 +982,6 @@
       const leftOffset = estW < vw ? Math.floor((vw - estW) / 2) : 0;
       state.scrollPageW = estW;
       scrollStage.style.width = `${Math.max(vw, estW)}px`;
-      applyScrollPanX(0);
 
       for (let i = 1; i <= state.totalPages; i++) {
         const wrap = document.createElement("div");
@@ -935,6 +1002,20 @@
         wrap.appendChild(canvas);
         wrap.appendChild(ann);
         scrollStage.appendChild(wrap);
+      }
+
+      if (scrollAnchor) {
+        const totalH = scrollStage.scrollHeight || (estH * state.totalPages);
+        const targetScrollLeft = scrollAnchor.ratioX * Math.max(vw, estW) - scrollAnchor.viewX;
+        const targetScrollTop = scrollAnchor.ratioY * totalH - scrollAnchor.viewY;
+        readerViewport.scrollLeft = Math.max(0, targetScrollLeft);
+        readerViewport.scrollTop = Math.max(0, targetScrollTop);
+      } else {
+        readerViewport.scrollLeft = 0;
+        const targetEl = scrollStage.children[state.currentPage - 1];
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: "auto", block: "start" });
+        }
       }
 
       state.scrollObserver = new IntersectionObserver(
@@ -959,11 +1040,6 @@
       Array.from(scrollStage.children).forEach((child) => {
         state.scrollObserver.observe(child);
       });
-
-      const targetEl = scrollStage.children[state.currentPage - 1];
-      if (targetEl) {
-        targetEl.scrollIntoView({ behavior: "auto", block: "start" });
-      }
     }
 
     async function renderScrollPageItem(wrap, pageNum) {
@@ -995,18 +1071,317 @@
       }
     }
 
+    // Smartphone Reflow Mode: auto-wrap text at chosen font size while preserving tables/charts as cropped images
+    async function renderReflowPage(pageNum) {
+      if (!state.pdfDoc) return;
+      const safePage = Math.max(1, Math.min(state.totalPages, pageNum));
+      state.currentPage = safePage;
+      persistCurrentPage(safePage);
+      updateControlsUI();
+
+      reflowStage.innerHTML = `<div class="max-w-md mx-auto py-12 text-center text-xs text-slate-400">ページを最適化中...</div>`;
+
+      try {
+        const page = await state.pdfDoc.getPage(safePage);
+        const renderScale = 2.0;
+        const viewport = page.getViewport({ scale: renderScale });
+
+        // Render offscreen canvas to crop tables & charts cleanly
+        const offCanvas = document.createElement("canvas");
+        offCanvas.width = Math.floor(viewport.width);
+        offCanvas.height = Math.floor(viewport.height);
+        const offCtx = offCanvas.getContext("2d", { alpha: false });
+        offCtx.fillStyle = "#ffffff";
+        offCtx.fillRect(0, 0, offCanvas.width, offCanvas.height);
+        await page.render({ canvasContext: offCtx, viewport }).promise;
+
+        const textContent = await page.getTextContent();
+        const items = [];
+        for (const it of textContent.items) {
+          if (!it.str || !it.str.trim()) continue;
+          const pt = viewport.convertToViewportPoint(it.transform[4], it.transform[5]);
+          const h = Math.max(8, (it.height || Math.hypot(it.transform[2], it.transform[3]) || 10) * renderScale);
+          const w = Math.max(2, (it.width || 0) * renderScale);
+          items.push({
+            str: it.str,
+            x: pt[0],
+            y: pt[1],
+            top: pt[1] - h * 0.85,
+            bottom: pt[1] + h * 0.2,
+            w,
+            h
+          });
+        }
+
+        // Group items into horizontal lines
+        items.sort((a, b) => a.y - b.y || a.x - b.x);
+        const lines = [];
+        for (const it of items) {
+          const last = lines[lines.length - 1];
+          if (last && Math.abs(it.y - last.y) <= Math.max(6, it.h * 0.5)) {
+            last.items.push(it);
+            last.top = Math.min(last.top, it.top);
+            last.bottom = Math.max(last.bottom, it.bottom);
+            last.h = Math.max(last.h, it.h);
+          } else {
+            lines.push({
+              y: it.y,
+              top: it.top,
+              bottom: it.bottom,
+              h: it.h,
+              items: [it]
+            });
+          }
+        }
+
+        // Analyze each line: text vs table/chart
+        const heights = lines.map((l) => l.h).sort((a, b) => a - b);
+        const medianH = heights.length ? heights[Math.floor(heights.length / 2)] : 16;
+
+        let minContentX = offCanvas.width;
+        let maxContentX = 0;
+
+        lines.forEach((line) => {
+          line.items.sort((a, b) => a.x - b.x);
+          let text = "";
+          let largeGaps = 0;
+          let prevEnd = null;
+          for (const it of line.items) {
+            if (prevEnd !== null) {
+              const gap = it.x - prevEnd;
+              if (gap > Math.max(16, line.h * 1.35)) {
+                largeGaps++;
+                text += " ";
+              } else if (gap > line.h * 0.22 && !text.endsWith(" ")) {
+                text += " ";
+              }
+            }
+            text += it.str;
+            prevEnd = it.x + it.w;
+            minContentX = Math.min(minContentX, it.x);
+            maxContentX = Math.max(maxContentX, it.x + it.w);
+          }
+          line.text = text.trim();
+          line.left = line.items[0].x;
+          line.right = line.items[line.items.length - 1].x + line.items[line.items.length - 1].w;
+
+          // Heuristic: table/chart row if multiple wide columns or numeric tabular pattern
+          const tokens = line.text.split(/\s+/);
+          const numTokens = tokens.filter((t) => /^[-+−]?[\d,.]+[%％倍億円万]*$|^—$|^[1-4]Q$/.test(t)).length;
+          const isChartLegend = /■/.test(line.text) || /^(1Q|2Q|3Q|4Q)(\s+(1Q|2Q|3Q|4Q))*$/.test(line.text);
+          const isTableLike = largeGaps >= 2 || (largeGaps >= 1 && numTokens >= 2) || (tokens.length >= 4 && numTokens / tokens.length >= 0.5) || isChartLegend;
+          line.isVisual = isTableLike;
+        });
+
+        // Mark isolated single short lines sandwiched inside visual regions
+        for (let i = 1; i < lines.length - 1; i++) {
+          if (!lines[i].isVisual && lines[i - 1].isVisual && lines[i + 1].isVisual && lines[i].text.length < 28) {
+            lines[i].isVisual = true;
+          }
+        }
+
+        // Scan offscreen canvas for non-white graphic blocks (charts/borders) between text lines
+        const imgData = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height).data;
+        function rowHasInk(y) {
+          const yi = Math.max(0, Math.min(offCanvas.height - 1, Math.floor(y)));
+          const rowStart = yi * offCanvas.width * 4;
+          for (let x = 8; x < offCanvas.width - 8; x += 6) {
+            const idx = rowStart + x * 4;
+            if (imgData[idx] < 236 || imgData[idx + 1] < 236 || imgData[idx + 2] < 236) {
+              return true;
+            }
+          }
+          return false;
+        }
+
+        // Build ordered blocks: visual regions & text lines
+        const visualRanges = [];
+        for (const l of lines) {
+          if (l.isVisual) {
+            visualRanges.push({ top: l.top - 8, bottom: l.bottom + 8 });
+          }
+        }
+
+        // Detect chart/graphic gaps not covered by any line
+        const textLines = lines.filter((l) => !l.isVisual);
+        let prevBottom = 0;
+        for (const tl of textLines) {
+          if (tl.top - prevBottom > 44) {
+            let inkTop = null;
+            let inkBottom = null;
+            for (let y = prevBottom + 6; y < tl.top - 6; y += 6) {
+              if (rowHasInk(y)) {
+                if (inkTop === null) inkTop = y;
+                inkBottom = y;
+              }
+            }
+            if (inkTop !== null && inkBottom - inkTop > 36) {
+              visualRanges.push({ top: inkTop - 8, bottom: inkBottom + 8 });
+            }
+          }
+          prevBottom = Math.max(prevBottom, tl.bottom);
+        }
+        if (offCanvas.height - prevBottom > 48) {
+          let inkTop = null;
+          let inkBottom = null;
+          for (let y = prevBottom + 6; y < offCanvas.height - 10; y += 6) {
+            if (rowHasInk(y)) {
+              if (inkTop === null) inkTop = y;
+              inkBottom = y;
+            }
+          }
+          if (inkTop !== null && inkBottom - inkTop > 36) {
+            visualRanges.push({ top: inkTop - 8, bottom: inkBottom + 8 });
+          }
+        }
+
+        // Merge overlapping/close visual ranges
+        visualRanges.sort((a, b) => a.top - b.top);
+        const mergedVisuals = [];
+        for (const vr of visualRanges) {
+          const last = mergedVisuals[mergedVisuals.length - 1];
+          if (last && vr.top <= last.bottom + 26) {
+            last.bottom = Math.max(last.bottom, vr.bottom);
+          } else {
+            mergedVisuals.push({ top: Math.max(0, vr.top), bottom: Math.min(offCanvas.height, vr.bottom) });
+          }
+        }
+
+        // Re-assign any text line falling inside a merged visual range as visual
+        const finalTextLines = textLines.filter((tl) => {
+          const mid = (tl.top + tl.bottom) / 2;
+          return !mergedVisuals.some((v) => mid >= v.top && mid <= v.bottom);
+        });
+
+        // Combine text lines and visual blocks in top-to-bottom order
+        const blocks = [];
+        let vIdx = 0;
+        let currentPara = null;
+        const bodyWidthEst = Math.max(200, maxContentX - minContentX);
+
+        function flushPara() {
+          if (currentPara && currentPara.text.trim()) {
+            blocks.push({ type: "para", text: currentPara.text.trim() });
+          }
+          currentPara = null;
+        }
+
+        for (let i = 0; i < finalTextLines.length; i++) {
+          const l = finalTextLines[i];
+          while (vIdx < mergedVisuals.length && mergedVisuals[vIdx].top < l.top) {
+            flushPara();
+            blocks.push({ type: "visual", range: mergedVisuals[vIdx] });
+            vIdx++;
+          }
+
+          const isHeading =
+            l.h >= medianH * 1.18 ||
+            (l.text.length <= 26 && !/[。、，．]$/.test(l.text) && (i === 0 || l.top - finalTextLines[i - 1].bottom > l.h * 0.9));
+
+          if (isHeading) {
+            flushPara();
+            blocks.push({ type: "heading", text: l.text, scale: l.h >= medianH * 1.35 ? 1.25 : 1.08 });
+            continue;
+          }
+
+          const startsBullet = /^[・•●■▪▶［\[]/.test(l.text);
+          const prevLine = i > 0 ? finalTextLines[i - 1] : null;
+          const bigVerticalGap = prevLine ? (l.top - prevLine.bottom > l.h * 0.95) : false;
+          const prevEndedShort = prevLine
+            ? (/[。！？）\)]$/.test(prevLine.text) && (prevLine.right - minContentX) < bodyWidthEst * 0.85)
+            : false;
+
+          if (!currentPara || startsBullet || bigVerticalGap || prevEndedShort) {
+            flushPara();
+            currentPara = { text: l.text };
+          } else {
+            currentPara.text += l.text;
+          }
+        }
+        flushPara();
+        while (vIdx < mergedVisuals.length) {
+          blocks.push({ type: "visual", range: mergedVisuals[vIdx] });
+          vIdx++;
+        }
+
+        // Render DOM
+        const article = document.createElement("article");
+        article.className = "reflow-article";
+        article.style.fontSize = `${state.reflowFontSize}px`;
+
+        const cropLeft = Math.max(0, Math.floor(minContentX - 18));
+        const cropRight = Math.min(offCanvas.width, Math.ceil(maxContentX + 18));
+        const cropW = cropRight > cropLeft + 100 ? cropRight - cropLeft : offCanvas.width;
+        const actualLeft = cropRight > cropLeft + 100 ? cropLeft : 0;
+
+        for (const blk of blocks) {
+          if (blk.type === "heading") {
+            const h3 = document.createElement("h3");
+            h3.className = "reflow-heading";
+            h3.style.fontSize = `${Math.round(state.reflowFontSize * blk.scale)}px`;
+            h3.textContent = blk.text;
+            article.appendChild(h3);
+          } else if (blk.type === "para") {
+            const p = document.createElement("p");
+            p.className = "reflow-paragraph";
+            p.textContent = blk.text;
+            article.appendChild(p);
+          } else if (blk.type === "visual") {
+            const top = Math.max(0, Math.floor(blk.range.top));
+            const height = Math.max(20, Math.min(offCanvas.height - top, Math.ceil(blk.range.bottom - top)));
+            const cropCanvas = document.createElement("canvas");
+            cropCanvas.width = cropW;
+            cropCanvas.height = height;
+            cropCanvas.getContext("2d").drawImage(offCanvas, actualLeft, top, cropW, height, 0, 0, cropW, height);
+
+            const wrap = document.createElement("div");
+            wrap.className = "reflow-visual-wrap";
+            const img = document.createElement("img");
+            img.src = cropCanvas.toDataURL("image/png");
+            img.alt = "表・グラフ";
+            wrap.addEventListener("click", (e) => {
+              e.stopPropagation();
+              wrap.classList.toggle("zoomed");
+            });
+            wrap.appendChild(img);
+            article.appendChild(wrap);
+          }
+        }
+
+        if (blocks.length === 0) {
+          article.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">このページには抽出できるテキストがありませんでした。「1社めくり」または「縦スクロール」に切り替えてご覧ください。</p>`;
+        }
+
+        reflowStage.innerHTML = "";
+        reflowStage.appendChild(article);
+        readerViewport.scrollTop = 0;
+        readerViewport.scrollLeft = 0;
+      } catch (err) {
+        console.error("Reflow render error:", err);
+        reflowStage.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">このページの最適化表示に失敗しました。</p>`;
+      }
+    }
+
     async function refreshView() {
       if (!state.pdfDoc) return;
       if (state.viewMode === "swipe") {
         readerViewport.classList.remove("scroll-mode");
         scrollStage.classList.add("hidden");
+        reflowStage.classList.add("hidden");
         singlePageStage.classList.remove("hidden");
         await renderSinglePage(state.currentPage);
+      } else if (state.viewMode === "scroll") {
+        readerViewport.classList.add("scroll-mode");
+        singlePageStage.classList.add("hidden");
+        reflowStage.classList.add("hidden");
+        scrollStage.classList.remove("hidden");
+        await buildScrollMode();
       } else {
         readerViewport.classList.add("scroll-mode");
         singlePageStage.classList.add("hidden");
-        scrollStage.classList.remove("hidden");
-        await buildScrollMode();
+        scrollStage.classList.add("hidden");
+        reflowStage.classList.remove("hidden");
+        await renderReflowPage(state.currentPage);
       }
     }
 
@@ -1141,6 +1516,8 @@
       const target = Math.max(1, Math.min(state.totalPages, num));
       if (state.viewMode === "swipe") {
         if (target !== state.currentPage) renderSinglePage(target);
+      } else if (state.viewMode === "reflow") {
+        if (target !== state.currentPage) renderReflowPage(target);
       } else {
         state.currentPage = target;
         persistCurrentPage(target);
@@ -1247,13 +1624,25 @@
         viewY: vy
       } : null;
 
+      const vpRect = readerViewport.getBoundingClientRect();
+      const sViewX = clientX - vpRect.left;
+      const sViewY = clientY - vpRect.top;
+      const sW = scrollStage.scrollWidth || vpRect.width || 1;
+      const sH = scrollStage.scrollHeight || vpRect.height || 1;
+      const scrollAnchor = {
+        ratioX: Math.max(0, Math.min(1, (readerViewport.scrollLeft + sViewX) / sW)),
+        ratioY: Math.max(0, Math.min(1, (readerViewport.scrollTop + sViewY) / sH)),
+        viewX: sViewX,
+        viewY: sViewY
+      };
+
       if (state.zoomMultiplier > 1.05) {
         state.zoomMultiplier = 1.0;
         updateControlsUI();
         if (state.viewMode === "swipe") {
           renderSinglePage(state.currentPage, null);
         } else {
-          buildScrollMode();
+          buildScrollMode(scrollAnchor);
         }
       } else {
         state.zoomMultiplier = 2.0;
@@ -1261,7 +1650,7 @@
         if (state.viewMode === "swipe") {
           renderSinglePage(state.currentPage, anchor);
         } else {
-          buildScrollMode();
+          buildScrollMode(scrollAnchor);
         }
       }
     }
@@ -1464,11 +1853,13 @@
       }
     }, { passive: false });
 
-    let scrollTouchStartX = 0;
-    let scrollTouchStartY = 0;
-    let scrollOriginPanX = 0;
-    let scrollDraggingHoriz = false;
     let scrollPinching = false;
+    let scrollPinchContentX = 0;
+    let scrollPinchContentY = 0;
+    let scrollPinchRatioX = 0.5;
+    let scrollPinchRatioY = 0;
+    let scrollPinchCurViewX = 0;
+    let scrollPinchCurViewY = 0;
 
     scrollStage.addEventListener("touchstart", (e) => {
       if (!state.pdfDoc) return;
@@ -1477,13 +1868,19 @@
         pinchStartDist = getTouchDist(e.touches[0], e.touches[1]) || 1;
         pinchStartZoom = state.zoomMultiplier;
         pinchScale = 1.0;
-        return;
-      }
-      if (e.touches.length === 1) {
-        scrollTouchStartX = e.touches[0].clientX;
-        scrollTouchStartY = e.touches[0].clientY;
-        scrollOriginPanX = state.scrollPanX;
-        scrollDraggingHoriz = false;
+
+        const vpRect = readerViewport.getBoundingClientRect();
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - vpRect.left;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - vpRect.top;
+        scrollPinchCurViewX = midX;
+        scrollPinchCurViewY = midY;
+        scrollPinchContentX = readerViewport.scrollLeft + midX;
+        scrollPinchContentY = readerViewport.scrollTop + midY;
+
+        const totalW = scrollStage.scrollWidth || vpRect.width || 1;
+        const totalH = scrollStage.scrollHeight || vpRect.height || 1;
+        scrollPinchRatioX = Math.max(0, Math.min(1, scrollPinchContentX / totalW));
+        scrollPinchRatioY = Math.max(0, Math.min(1, scrollPinchContentY / totalH));
       }
     }, { passive: true });
 
@@ -1494,17 +1891,16 @@
         const dist = getTouchDist(e.touches[0], e.touches[1]);
         const targetZoom = Math.max(0.5, Math.min(4.0, pinchStartZoom * (dist / pinchStartDist)));
         pinchScale = targetZoom / pinchStartZoom;
-        return;
-      }
-      if (e.touches.length === 1 && state.scrollPageW > (readerViewport.clientWidth || window.innerWidth) + 2) {
-        const dx = e.touches[0].clientX - scrollTouchStartX;
-        const dy = e.touches[0].clientY - scrollTouchStartY;
-        if (!scrollDraggingHoriz && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
-          scrollDraggingHoriz = true;
-        }
-        if (scrollDraggingHoriz) {
-          applyScrollPanX(scrollOriginPanX + dx);
-        }
+
+        const vpRect = readerViewport.getBoundingClientRect();
+        const curMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - vpRect.left;
+        const curMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - vpRect.top;
+        scrollPinchCurViewX = curMidX;
+        scrollPinchCurViewY = curMidY;
+
+        const liveTx = (readerViewport.scrollLeft + curMidX) - scrollPinchContentX * pinchScale;
+        const liveTy = (readerViewport.scrollTop + curMidY) - scrollPinchContentY * pinchScale;
+        scrollStage.style.transform = `translate3d(${liveTx}px, ${liveTy}px, 0) scale(${pinchScale})`;
       }
     }, { passive: false });
 
@@ -1513,10 +1909,16 @@
       if (scrollPinching && e.touches.length < 2) {
         scrollPinching = false;
         const newZoom = Math.max(0.5, Math.min(4.0, +(pinchStartZoom * pinchScale).toFixed(2)));
+        scrollStage.style.transform = "";
         if (Math.abs(newZoom - state.zoomMultiplier) >= 0.03) {
           state.zoomMultiplier = newZoom;
           updateControlsUI();
-          buildScrollMode();
+          buildScrollMode({
+            ratioX: scrollPinchRatioX,
+            ratioY: scrollPinchRatioY,
+            viewX: scrollPinchCurViewX,
+            viewY: scrollPinchCurViewY
+          });
         }
       }
     }, { passive: true });
@@ -1532,6 +1934,36 @@
         lastTapTime = now;
         singleTapTimer = setTimeout(() => setHudVisible(!state.hudVisible), 240);
       }
+    });
+
+    // Reflow mode: horizontal swipe turns pages, tap toggles HUD
+    let reflowTouchX = 0;
+    let reflowTouchY = 0;
+    let reflowTouchTime = 0;
+    reflowStage.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 1) {
+        reflowTouchX = e.touches[0].clientX;
+        reflowTouchY = e.touches[0].clientY;
+        reflowTouchTime = Date.now();
+      }
+    }, { passive: true });
+    reflowStage.addEventListener("touchend", (e) => {
+      if (!state.pdfDoc || e.changedTouches.length !== 1) return;
+      if (e.target && e.target.closest(".reflow-visual-wrap")) return;
+      const dx = e.changedTouches[0].clientX - reflowTouchX;
+      const dy = e.changedTouches[0].clientY - reflowTouchY;
+      const dt = Date.now() - reflowTouchTime;
+      if (dt < 450 && Math.abs(dx) > 54 && Math.abs(dx) > Math.abs(dy) * 1.5) {
+        if (dx < 0 && state.currentPage < state.totalPages) {
+          goToPage(state.currentPage + 1);
+        } else if (dx > 0 && state.currentPage > 1) {
+          goToPage(state.currentPage - 1);
+        }
+      }
+    }, { passive: true });
+    reflowStage.addEventListener("click", (e) => {
+      if (!state.pdfDoc || e.target.closest("a") || e.target.closest(".reflow-visual-wrap")) return;
+      setHudVisible(!state.hudVisible);
     });
 
     window.addEventListener("keydown", (e) => {
@@ -1638,6 +2070,13 @@
       refreshView();
     });
 
+    modeReflowBtn.addEventListener("click", () => {
+      state.viewMode = "reflow";
+      storageSet("purepdf_viewMode", "reflow");
+      updateControlsUI();
+      refreshView();
+    });
+
     fitPageBtn.addEventListener("click", () => {
       state.fitMode = "page";
       storageSet("purepdf_fitMode", "page");
@@ -1655,15 +2094,41 @@
     });
 
     document.getElementById("btnZoomIn").addEventListener("click", () => {
-      state.zoomMultiplier = Math.min(4.0, +(state.zoomMultiplier + 0.25).toFixed(2));
-      updateControlsUI();
-      refreshView();
+      if (state.viewMode === "reflow") {
+        state.reflowFontSize = Math.min(30, state.reflowFontSize + 2);
+        storageSet("purepdf_reflowFont", state.reflowFontSize);
+        updateControlsUI();
+        const art = reflowStage.querySelector(".reflow-article");
+        if (art) {
+          art.style.fontSize = `${state.reflowFontSize}px`;
+          art.querySelectorAll(".reflow-heading").forEach((h) => {
+            h.style.fontSize = `${Math.round(state.reflowFontSize * 1.12)}px`;
+          });
+        }
+      } else {
+        state.zoomMultiplier = Math.min(4.0, +(state.zoomMultiplier + 0.25).toFixed(2));
+        updateControlsUI();
+        refreshView();
+      }
     });
 
     document.getElementById("btnZoomOut").addEventListener("click", () => {
-      state.zoomMultiplier = Math.max(0.5, +(state.zoomMultiplier - 0.25).toFixed(2));
-      updateControlsUI();
-      refreshView();
+      if (state.viewMode === "reflow") {
+        state.reflowFontSize = Math.max(13, state.reflowFontSize - 2);
+        storageSet("purepdf_reflowFont", state.reflowFontSize);
+        updateControlsUI();
+        const art = reflowStage.querySelector(".reflow-article");
+        if (art) {
+          art.style.fontSize = `${state.reflowFontSize}px`;
+          art.querySelectorAll(".reflow-heading").forEach((h) => {
+            h.style.fontSize = `${Math.round(state.reflowFontSize * 1.12)}px`;
+          });
+        }
+      } else {
+        state.zoomMultiplier = Math.max(0.5, +(state.zoomMultiplier - 0.25).toFixed(2));
+        updateControlsUI();
+        refreshView();
+      }
     });
 
     document.getElementById("btnToggleProgressBar").addEventListener("click", () => {
