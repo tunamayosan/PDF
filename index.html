@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="PurePDF" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>PurePDF</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f172a'/%3E%3Crect x='16' y='12' width='32' height='40' rx='4' fill='%23ffffff'/%3E%3Cpath d='M23 24h18M23 32h18M23 40h11' stroke='%230f172a' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='36' fill='%230f172a'/%3E%3Crect x='45' y='34' width='90' height='112' rx='10' fill='%23ffffff'/%3E%3Cpath d='M64 68h52M64 90h52M64 112h32' stroke='%230f172a' stroke-width='8' stroke-linecap='round'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    :root {
+      --bg-reader: #ffffff;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      background-color: var(--bg-reader);
+      overscroll-behavior: none;
+    }
+
+    .no-scrollbar {
+      scrollbar-width: none;
+      -ms-overflow-style: none;
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+
+    #readerViewport {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-reader);
+      overflow: hidden;
+      padding-top: var(--safe-top);
+      padding-bottom: var(--safe-bottom);
+      padding-left: var(--safe-left);
+      padding-right: var(--safe-right);
+      transition: background-color 0.2s ease;
+    }
+
+    #readerViewport.scroll-mode {
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    #singlePageStage {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    #singlePageWrap {
+      position: absolute;
+      top: 0;
+      left: 0;
+      will-change: transform;
+      transform-origin: 0 0;
+    }
+
+    #scrollStage {
+      position: relative;
+      display: block;
+      width: 100%;
+      padding: 0 0 24px 0;
+      will-change: transform;
+    }
+
+    #scrollStage > .pdf-page-wrap {
+      margin-bottom: 10px;
+    }
+
+    .pdf-page-wrap {
+      position: relative;
+      display: block;
+      background: #ffffff;
+      line-height: 0;
+      flex-shrink: 0;
+    }
+
+    .theme-gray .pdf-page-wrap {
+      box-shadow: 0 2px 12px rgba(15, 23, 42, 0.08);
+    }
+
+    .theme-dark .pdf-page-wrap {
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    .pdf-canvas {
+      display: block;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .annotation-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .annotation-link {
+      position: absolute;
+      pointer-events: auto;
+      display: block;
+      border-radius: 2px;
+      transition: background-color 0.15s ease;
+    }
+
+    .annotation-link:active,
+    .annotation-link:hover {
+      background-color: rgba(37, 99, 235, 0.12);
+    }
+
+    .hud-panel {
+      transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+
+    .hud-hidden-top {
+      opacity: 0;
+      transform: translateY(-110%);
+      pointer-events: none;
+    }
+
+    .hud-hidden-bottom {
+      opacity: 0;
+      transform: translateY(110%);
+      pointer-events: none;
+    }
+
+    input[type="range"].page-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #e2e8f0;
+      height: 5px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].page-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      background: #0f172a;
+      cursor: pointer;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.25);
+    }
+  </style>
+</head>
+<body class="theme-white">
+
+  <input id="localFileInput" type="file" accept="application/pdf,.pdf" class="hidden" />
+
+  <!-- CLEAN START SCREEN (Hidden completely once a PDF is opened) -->
+  <section id="welcomeScreen" class="fixed inset-0 z-20 flex items-center justify-center bg-slate-50 px-5" style="padding-top: var(--safe-top); padding-bottom: var(--safe-bottom);">
+    <div class="w-full max-w-sm bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-5">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+          <i data-lucide="file-text" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base font-bold text-slate-900 tracking-tight">PurePDF</h1>
+          <p class="text-xs text-slate-500">余計な表示ゼロのPDFビューア</p>
+        </div>
+      </div>
+
+      <div class="space-y-2.5">
+        <button id="btnWelcomeLocal" type="button" class="w-full py-3 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 active:bg-slate-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition">
+          <i data-lucide="folder-open" class="w-4 h-4"></i>
+          <span>ファイルからPDFを開く</span>
+        </button>
+        <button id="btnWelcomeDrive" type="button" class="w-full py-3 px-4 rounded-xl bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-sm font-semibold flex items-center justify-center gap-2 transition">
+          <i data-lucide="hard-drive" class="w-4 h-4"></i>
+          <span>Google Drive から選ぶ</span>
+        </button>
+      </div>
+
+      <div class="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-1 leading-relaxed">
+        <p>・iPhoneの「ファイル」画面からGoogle Drive内のPDFを直接開けます。</p>
+        <p>・閲覧中はページ番号やツールバーを一切表示しません。</p>
+        <p>・画面中央タップでメニュー、左右スワイプでページ送りできます。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- PURE READING VIEWPORT (ZERO OVERLAYS) -->
+  <main id="readerViewport" class="no-scrollbar" aria-label="PDF閲覧エリア">
+    <div id="singlePageStage" class="hidden">
+      <div id="singlePageWrap" class="pdf-page-wrap">
+        <canvas id="singleCanvas" class="pdf-canvas"></canvas>
+        <div id="singleAnnotations" class="annotation-layer"></div>
+      </div>
+    </div>
+
+    <div id="scrollStage" class="hidden"></div>
+
+    <div id="loadingOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-white/80 backdrop-blur-sm">
+      <div class="flex flex-col items-center gap-3 px-6 py-4 rounded-2xl bg-slate-900 text-white shadow-xl">
+        <div class="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
+        <span id="loadingText" class="text-xs font-medium tracking-wide">PDFを読み込み中...</span>
+      </div>
+    </div>
+  </main>
+
+  <!-- Toast notification -->
+  <div id="toastEl" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl max-w-[90vw] text-center"></div>
+
+  <!-- TOP HUD BAR (Hidden during reading) -->
+  <header id="hudTop" class="hud-panel hud-hidden-top fixed top-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-sm" style="padding-top: var(--safe-top);">
+    <div class="max-w-3xl mx-auto px-3 h-12 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-slate-900 text-white shrink-0">
+          <i data-lucide="file-text" class="w-4 h-4"></i>
+        </span>
+        <span id="docTitle" class="text-sm font-semibold text-slate-900 truncate">PurePDF</span>
+      </div>
+
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnOpenLocal" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-semibold transition">
+          <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
+          <span>ファイル</span>
+        </button>
+        <button id="btnOpenDrive" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 active:bg-slate-700 text-white text-xs font-semibold transition">
+          <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i>
+          <span>Drive</span>
+        </button>
+        <button id="btnCloseHud" type="button" aria-label="メニューを閉じる" class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-500 hover:bg-slate-100 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- BOTTOM HUD BAR (Hidden during reading) -->
+  <footer id="hudBottom" class="hud-panel hud-hidden-bottom fixed bottom-0 left-0 right-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200/80 shadow-[0_-4px_20px_rgba(0,0,0,0.06)]" style="padding-bottom: var(--safe-bottom);">
+    <div class="max-w-3xl mx-auto px-4 pt-3 pb-3 space-y-3">
+      <div class="flex items-center gap-3">
+        <button id="btnPrevPage" type="button" aria-label="前のページ" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 shrink-0 transition">
+          <i data-lucide="chevron-left" class="w-4 h-4"></i>
+        </button>
+        <input id="pageSlider" type="range" min="1" max="1" value="1" class="page-slider flex-1" />
+        <button id="btnNextPage" type="button" aria-label="次のページ" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 shrink-0 transition">
+          <i data-lucide="chevron-right" class="w-4 h-4"></i>
+        </button>
+        <span id="pageIndicator" class="text-xs font-semibold text-slate-600 tabular-nums w-12 text-right shrink-0">0 / 0</span>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
+        <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+          <button id="modeSwipe" type="button" class="px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm transition">1社めくり</button>
+          <button id="modeScroll" type="button" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">縦スクロール</button>
+        </div>
+
+        <div class="inline-flex rounded-lg bg-slate-100 p-0.5 text-xs font-medium">
+          <button id="fitPage" type="button" class="px-2.5 py-1 rounded-md bg-white text-slate-900 shadow-sm transition">全体</button>
+          <button id="fitWidth" type="button" class="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">横幅</button>
+        </div>
+
+        <div class="flex items-center gap-1">
+          <button id="btnZoomOut" type="button" aria-label="縮小" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition">
+            <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+          </button>
+          <span id="zoomLabel" class="text-xs font-medium text-slate-600 tabular-nums w-10 text-center">100%</span>
+          <button id="btnZoomIn" type="button" aria-label="拡大" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition">
+            <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="btnThemeCycle" type="button" aria-label="背景色切替" title="背景色切替（白／グレー／ダーク）" class="ml-1 w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition">
+            <i data-lucide="sun-moon" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- GOOGLE DRIVE MODAL -->
+  <div id="driveModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
+    <div class="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[88vh] flex flex-col overflow-hidden" style="padding-bottom: var(--safe-bottom);">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="hard-drive" class="w-4 h-4 text-slate-900"></i>
+          <h2 class="text-sm font-bold text-slate-900">Google Drive から開く</h2>
+        </div>
+        <button id="btnCloseDriveModal" type="button" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="px-5 pt-3">
+        <div class="grid grid-cols-2 rounded-xl bg-slate-100 p-1 text-xs font-semibold">
+          <button id="tabDriveFiles" type="button" class="py-1.5 rounded-lg bg-white text-slate-900 shadow-sm transition">PDF一覧</button>
+          <button id="tabDriveSetup" type="button" class="py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition">接続設定</button>
+        </div>
+      </div>
+
+      <div class="p-5 overflow-y-auto flex-1 space-y-4">
+        <div id="panelDriveFiles" class="space-y-3">
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+            <div class="text-xs font-semibold text-slate-800">一番かんたんな方法（設定不要）</div>
+            <p class="text-xs text-slate-600 leading-relaxed">
+              iPhoneなら下のボタンから標準の「ファイル」画面が開き、Google Drive内のPDFをそのまま選べます。
+            </p>
+            <button id="btnDriveViaFiles" type="button" class="w-full py-2 px-3 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
+              <span>端末の「ファイル」経由でPDFを選ぶ</span>
+            </button>
+          </div>
+
+          <div class="border-t border-slate-100 pt-3 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-semibold text-slate-800">Drive API 直接接続（一覧表示）</span>
+              <button id="btnDriveConnect" type="button" class="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition">
+                Googleログイン
+              </button>
+            </div>
+
+            <div id="driveSearchWrap" class="hidden">
+              <input id="driveSearchInput" type="text" placeholder="ファイル名で絞り込み..." class="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-slate-900" />
+            </div>
+
+            <div id="driveStatusMsg" class="text-xs text-slate-500 bg-slate-50 rounded-lg px-3 py-2.5">
+              「接続設定」タブで自分のGoogle OAuthクライアントIDを入力すると、ここにGoogle DriveのPDF一覧が表示されます。
+            </div>
+
+            <div id="driveFileList" class="space-y-1.5"></div>
+          </div>
+        </div>
+
+        <div id="panelDriveSetup" class="hidden space-y-3">
+          <div class="space-y-1.5">
+            <label for="inputClientId" class="block text-xs font-semibold text-slate-800">Google OAuth クライアントID</label>
+            <input id="inputClientId" type="text" placeholder="1234567890-xxxx.apps.googleusercontent.com" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </div>
+
+          <div class="space-y-1.5">
+            <label for="inputFolderId" class="block text-xs font-semibold text-slate-800">対象フォルダID（任意・空欄なら全PDF）</label>
+            <input id="inputFolderId" type="text" placeholder="DriveのフォルダURL末尾のID" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono focus:outline-none focus:ring-2 focus:ring-slate-900" />
+          </div>
+
+          <button id="btnSaveDriveConfig" type="button" class="w-full py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition">
+            設定を保存
+          </button>
+
+          <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 space-y-1.5 leading-relaxed">
+            <div class="font-semibold text-slate-800">自分専用で使う手順（無料・審査不要）</div>
+            <ol class="list-decimal pl-4 space-y-1">
+              <li>このHTMLをGitHub PagesやCloudflare Pages等に公開（HTTPS URLを取得）</li>
+              <li>Google Cloud Consoleで「Google Drive API」を有効化</li>
+              <li>OAuth同意画面を「外部・テスト」にし、自分のGmailをテストユーザーに追加</li>
+              <li>認証情報で「ウェブアプリケーション」のクライアントIDを作成し、公開URLを「承認済みJavaScript生成元」に登録</li>
+              <li>発行されたクライアントIDを上に貼り付けて保存</li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    if (window.pdfjsLib && !window.pdfjsWorker) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
+
+    function storageGet(key, fallback) {
+      try {
+        const val = localStorage.getItem(key);
+        return val !== null ? val : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+    function storageSet(key, value) {
+      try {
+        localStorage.setItem(key, String(value));
+      } catch (e) {}
+    }
+
+    const state = {
+      pdfDoc: null,
+      docName: "PurePDF",
+      currentPage: 1,
+      totalPages: 0,
+      viewMode: storageGet("purepdf_viewMode", "swipe"),
+      fitMode: storageGet("purepdf_fitMode", "page"),
+      zoomMultiplier: 1.0,
+      theme: storageGet("purepdf_theme", "white"),
+      hudVisible: false,
+      renderTask: null,
+      driveAccessToken: null,
+      driveFiles: [],
+      driveClientId: storageGet("purepdf_clientId", ""),
+      driveFolderId: storageGet("purepdf_folderId", ""),
+      scrollObserver: null,
+      renderedScrollPages: new Set(),
+      pageW: 0,
+      pageH: 0,
+      panX: 0,
+      panY: 0,
+      scrollPanX: 0,
+      scrollPageW: 0
+    };
+
+    const welcomeScreen = document.getElementById("welcomeScreen");
+    const readerViewport = document.getElementById("readerViewport");
+    const singlePageStage = document.getElementById("singlePageStage");
+    const singlePageWrap = document.getElementById("singlePageWrap");
+    const singleCanvas = document.getElementById("singleCanvas");
+    const singleAnnotations = document.getElementById("singleAnnotations");
+    const scrollStage = document.getElementById("scrollStage");
+    const loadingOverlay = document.getElementById("loadingOverlay");
+    const loadingText = document.getElementById("loadingText");
+    const toastEl = document.getElementById("toastEl");
+
+    const hudTop = document.getElementById("hudTop");
+    const hudBottom = document.getElementById("hudBottom");
+    const docTitle = document.getElementById("docTitle");
+    const pageSlider = document.getElementById("pageSlider");
+    const pageIndicator = document.getElementById("pageIndicator");
+    const zoomLabel = document.getElementById("zoomLabel");
+
+    const modeSwipeBtn = document.getElementById("modeSwipe");
+    const modeScrollBtn = document.getElementById("modeScroll");
+    const fitPageBtn = document.getElementById("fitPage");
+    const fitWidthBtn = document.getElementById("fitWidth");
+
+    const localFileInput = document.getElementById("localFileInput");
+    const driveModal = document.getElementById("driveModal");
+    const tabDriveFiles = document.getElementById("tabDriveFiles");
+    const tabDriveSetup = document.getElementById("tabDriveSetup");
+    const panelDriveFiles = document.getElementById("panelDriveFiles");
+    const panelDriveSetup = document.getElementById("panelDriveSetup");
+    const inputClientId = document.getElementById("inputClientId");
+    const inputFolderId = document.getElementById("inputFolderId");
+    const driveStatusMsg = document.getElementById("driveStatusMsg");
+    const driveFileList = document.getElementById("driveFileList");
+    const driveSearchWrap = document.getElementById("driveSearchWrap");
+    const driveSearchInput = document.getElementById("driveSearchInput");
+
+    let toastTimer = null;
+    function showToast(msg, duration = 2400) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.add("hidden");
+      }, duration);
+    }
+
+    function setLoading(show, text = "PDFを読み込み中...") {
+      loadingText.textContent = text;
+      loadingOverlay.classList.toggle("hidden", !show);
+    }
+
+    function applyTheme() {
+      document.body.classList.remove("theme-white", "theme-gray", "theme-dark");
+      let bg = "#ffffff";
+      if (state.theme === "gray") {
+        bg = "#f1f5f9";
+        document.body.classList.add("theme-gray");
+      } else if (state.theme === "dark") {
+        bg = "#0f172a";
+        document.body.classList.add("theme-dark");
+      } else {
+        document.body.classList.add("theme-white");
+      }
+      document.documentElement.style.setProperty("--bg-reader", bg);
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) themeMeta.setAttribute("content", bg);
+      storageSet("purepdf_theme", state.theme);
+    }
+
+    function setHudVisible(visible) {
+      state.hudVisible = visible;
+      if (visible) {
+        hudTop.classList.remove("hud-hidden-top");
+        hudBottom.classList.remove("hud-hidden-bottom");
+      } else {
+        hudTop.classList.add("hud-hidden-top");
+        hudBottom.classList.add("hud-hidden-bottom");
+      }
+    }
+
+    function updateControlsUI() {
+      docTitle.textContent = state.docName;
+      pageSlider.max = String(Math.max(1, state.totalPages));
+      pageSlider.value = String(state.currentPage);
+      pageIndicator.textContent = `${state.currentPage} / ${state.totalPages}`;
+      zoomLabel.textContent = `${Math.round(state.zoomMultiplier * 100)}%`;
+
+      const activeCls = ["bg-white", "text-slate-900", "shadow-sm"];
+      const inactiveCls = ["text-slate-600"];
+
+      if (state.viewMode === "swipe") {
+        modeSwipeBtn.classList.add(...activeCls);
+        modeSwipeBtn.classList.remove(...inactiveCls);
+        modeScrollBtn.classList.remove(...activeCls);
+        modeScrollBtn.classList.add(...inactiveCls);
+      } else {
+        modeScrollBtn.classList.add(...activeCls);
+        modeScrollBtn.classList.remove(...inactiveCls);
+        modeSwipeBtn.classList.remove(...activeCls);
+        modeSwipeBtn.classList.add(...inactiveCls);
+      }
+
+      if (state.fitMode === "page") {
+        fitPageBtn.classList.add(...activeCls);
+        fitPageBtn.classList.remove(...inactiveCls);
+        fitWidthBtn.classList.remove(...activeCls);
+        fitWidthBtn.classList.add(...inactiveCls);
+      } else {
+        fitWidthBtn.classList.add(...activeCls);
+        fitWidthBtn.classList.remove(...inactiveCls);
+        fitPageBtn.classList.remove(...activeCls);
+        fitPageBtn.classList.add(...inactiveCls);
+      }
+    }
+
+    function computeScale(page) {
+      const unscaled = page.getViewport({ scale: 1.0 });
+      const vw = readerViewport.clientWidth || window.innerWidth;
+      const vh = readerViewport.clientHeight || window.innerHeight;
+      const pad = state.theme === "white" ? 0 : 12;
+      const availW = Math.max(100, vw - pad * 2);
+      const availH = Math.max(100, vh - pad * 2);
+
+      let baseScale = availW / unscaled.width;
+      if (state.fitMode === "page" && state.viewMode === "swipe") {
+        baseScale = Math.min(availW / unscaled.width, availH / unscaled.height);
+      }
+      return baseScale * state.zoomMultiplier;
+    }
+
+    async function renderAnnotations(page, viewport, container) {
+      container.innerHTML = "";
+      try {
+        const annotations = await page.getAnnotations();
+        annotations.forEach((annot) => {
+          if (annot.subtype === "Link" && annot.url) {
+            const rect = viewport.convertToViewportRectangle(annot.rect);
+            const left = Math.min(rect[0], rect[2]);
+            const top = Math.min(rect[1], rect[3]);
+            const width = Math.abs(rect[2] - rect[0]);
+            const height = Math.abs(rect[3] - rect[1]);
+            const a = document.createElement("a");
+            a.className = "annotation-link";
+            a.href = annot.url;
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+            a.style.left = `${left}px`;
+            a.style.top = `${top}px`;
+            a.style.width = `${width}px`;
+            a.style.height = `${height}px`;
+            a.addEventListener("click", (e) => e.stopPropagation());
+            container.appendChild(a);
+          }
+        });
+      } catch (e) {}
+    }
+
+    function getViewportSize() {
+      const rect = singlePageStage.getBoundingClientRect();
+      return {
+        vw: rect.width || readerViewport.clientWidth || window.innerWidth,
+        vh: rect.height || readerViewport.clientHeight || window.innerHeight
+      };
+    }
+
+    function getPanBounds(w, h) {
+      const { vw, vh } = getViewportSize();
+      const minX = w > vw ? vw - w : Math.floor((vw - w) / 2);
+      const maxX = w > vw ? 0 : Math.floor((vw - w) / 2);
+      const minY = h > vh ? vh - h : Math.floor((vh - h) / 2);
+      const maxY = h > vh ? 0 : Math.floor((vh - h) / 2);
+      return { minX, maxX, minY, maxY, vw, vh };
+    }
+
+    function clampPan(x, y, w = state.pageW, h = state.pageH) {
+      const { minX, maxX, minY, maxY } = getPanBounds(w, h);
+      return {
+        x: Math.max(minX, Math.min(maxX, x)),
+        y: Math.max(minY, Math.min(maxY, y))
+      };
+    }
+
+    function applySingleTransform(liveScale = 1, liveTx = state.panX, liveTy = state.panY) {
+      singlePageWrap.style.transform = `translate3d(${liveTx}px, ${liveTy}px, 0) scale(${liveScale})`;
+    }
+
+    function applyScrollPanX(x) {
+      const vw = readerViewport.clientWidth || window.innerWidth;
+      const w = state.scrollPageW || vw;
+      if (w <= vw) {
+        state.scrollPanX = 0;
+        scrollStage.style.transform = "";
+      } else {
+        const minX = vw - w;
+        state.scrollPanX = Math.max(minX, Math.min(0, x));
+        scrollStage.style.transform = `translate3d(${state.scrollPanX}px, 0, 0)`;
+      }
+    }
+
+    async function renderSinglePage(pageNum, anchor = null) {
+      if (!state.pdfDoc) return;
+      const safePage = Math.max(1, Math.min(state.totalPages, pageNum));
+      state.currentPage = safePage;
+      storageSet(`purepdf_lastpage_${state.docName}`, safePage);
+      updateControlsUI();
+
+      if (state.renderTask) {
+        try {
+          state.renderTask.cancel();
+        } catch (e) {}
+      }
+
+      try {
+        const page = await state.pdfDoc.getPage(safePage);
+        const scale = computeScale(page);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        const viewport = page.getViewport({ scale });
+        const pageW = Math.floor(viewport.width);
+        const pageH = Math.floor(viewport.height);
+        state.pageW = pageW;
+        state.pageH = pageH;
+
+        singleCanvas.width = Math.floor(viewport.width * dpr);
+        singleCanvas.height = Math.floor(viewport.height * dpr);
+        singleCanvas.style.width = `${pageW}px`;
+        singleCanvas.style.height = `${pageH}px`;
+
+        singlePageWrap.style.width = `${pageW}px`;
+        singlePageWrap.style.height = `${pageH}px`;
+
+        const ctx = singleCanvas.getContext("2d", { alpha: false });
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, viewport.width, viewport.height);
+
+        const task = page.render({ canvasContext: ctx, viewport });
+        state.renderTask = task;
+        await task.promise;
+        state.renderTask = null;
+
+        await renderAnnotations(page, viewport, singleAnnotations);
+
+        if (anchor) {
+          const desiredX = anchor.viewX - anchor.x * pageW;
+          const desiredY = anchor.viewY - anchor.y * pageH;
+          const clamped = clampPan(desiredX, desiredY, pageW, pageH);
+          state.panX = clamped.x;
+          state.panY = clamped.y;
+        } else {
+          const { maxX, maxY } = getPanBounds(pageW, pageH);
+          state.panX = maxX;
+          state.panY = maxY;
+        }
+        applySingleTransform(1, state.panX, state.panY);
+      } catch (err) {
+        if (err && err.name !== "RenderingCancelledException") {
+          showToast("ページの描画に失敗しました");
+        }
+      }
+    }
+
+    async function buildScrollMode() {
+      if (!state.pdfDoc) return;
+      if (state.scrollObserver) {
+        state.scrollObserver.disconnect();
+        state.scrollObserver = null;
+      }
+      state.renderedScrollPages.clear();
+      scrollStage.innerHTML = "";
+
+      const firstPage = await state.pdfDoc.getPage(1);
+      const scale = computeScale(firstPage);
+      const vp = firstPage.getViewport({ scale });
+      const estW = Math.floor(vp.width);
+      const estH = Math.floor(vp.height);
+      const vw = readerViewport.clientWidth || window.innerWidth;
+      const leftOffset = estW < vw ? Math.floor((vw - estW) / 2) : 0;
+      state.scrollPageW = estW;
+      scrollStage.style.width = `${Math.max(vw, estW)}px`;
+      applyScrollPanX(0);
+
+      for (let i = 1; i <= state.totalPages; i++) {
+        const wrap = document.createElement("div");
+        wrap.className = "pdf-page-wrap";
+        wrap.dataset.page = String(i);
+        wrap.style.width = `${estW}px`;
+        wrap.style.height = `${estH}px`;
+        wrap.style.marginLeft = `${leftOffset}px`;
+
+        const canvas = document.createElement("canvas");
+        canvas.className = "pdf-canvas";
+        canvas.style.width = `${estW}px`;
+        canvas.style.height = `${estH}px`;
+
+        const ann = document.createElement("div");
+        ann.className = "annotation-layer";
+
+        wrap.appendChild(canvas);
+        wrap.appendChild(ann);
+        scrollStage.appendChild(wrap);
+      }
+
+      state.scrollObserver = new IntersectionObserver(
+        (entries) => {
+          entries.forEach((entry) => {
+            if (entry.isIntersecting) {
+              const pNum = parseInt(entry.target.dataset.page, 10);
+              if (!state.renderedScrollPages.has(pNum)) {
+                renderScrollPageItem(entry.target, pNum);
+              }
+              if (entry.intersectionRatio > 0.35) {
+                state.currentPage = pNum;
+                storageSet(`purepdf_lastpage_${state.docName}`, pNum);
+                updateControlsUI();
+              }
+            }
+          });
+        },
+        { root: readerViewport, rootMargin: "400px 0px", threshold: [0.01, 0.4] }
+      );
+
+      Array.from(scrollStage.children).forEach((child) => {
+        state.scrollObserver.observe(child);
+      });
+
+      const targetEl = scrollStage.children[state.currentPage - 1];
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: "auto", block: "start" });
+      }
+    }
+
+    async function renderScrollPageItem(wrap, pageNum) {
+      if (!state.pdfDoc || state.renderedScrollPages.has(pageNum)) return;
+      state.renderedScrollPages.add(pageNum);
+      try {
+        const page = await state.pdfDoc.getPage(pageNum);
+        const scale = computeScale(page);
+        const dpr = Math.min(window.devicePixelRatio || 1, 2.2);
+        const viewport = page.getViewport({ scale });
+
+        const canvas = wrap.querySelector("canvas");
+        const ann = wrap.querySelector(".annotation-layer");
+        canvas.width = Math.floor(viewport.width * dpr);
+        canvas.height = Math.floor(viewport.height * dpr);
+        canvas.style.width = `${Math.floor(viewport.width)}px`;
+        canvas.style.height = `${Math.floor(viewport.height)}px`;
+        wrap.style.width = `${Math.floor(viewport.width)}px`;
+        wrap.style.height = `${Math.floor(viewport.height)}px`;
+
+        const ctx = canvas.getContext("2d", { alpha: false });
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, viewport.width, viewport.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
+        await renderAnnotations(page, viewport, ann);
+      } catch (e) {
+        state.renderedScrollPages.delete(pageNum);
+      }
+    }
+
+    async function refreshView() {
+      if (!state.pdfDoc) return;
+      if (state.viewMode === "swipe") {
+        readerViewport.classList.remove("scroll-mode");
+        scrollStage.classList.add("hidden");
+        singlePageStage.classList.remove("hidden");
+        await renderSinglePage(state.currentPage);
+      } else {
+        readerViewport.classList.add("scroll-mode");
+        singlePageStage.classList.add("hidden");
+        scrollStage.classList.remove("hidden");
+        await buildScrollMode();
+      }
+    }
+
+    async function loadPdfData(uint8Array, fileName) {
+      if (!window.pdfjsLib) {
+        showToast("PDFライブラリの読み込みに失敗しました");
+        return;
+      }
+      setLoading(true, `${fileName} を読み込み中...`);
+      try {
+        const loadingTask = pdfjsLib.getDocument({
+          data: uint8Array,
+          cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
+          cMapPacked: true,
+          standardFontDataUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/standard_fonts/"
+        });
+        const pdf = await loadingTask.promise;
+        state.pdfDoc = pdf;
+        state.docName = fileName;
+        state.totalPages = pdf.numPages;
+
+        const savedPage = parseInt(storageGet(`purepdf_lastpage_${fileName}`, "1"), 10);
+        state.currentPage = savedPage >= 1 && savedPage <= pdf.numPages ? savedPage : 1;
+        state.zoomMultiplier = 1.0;
+
+        welcomeScreen.classList.add("hidden");
+        updateControlsUI();
+        await refreshView();
+        setHudVisible(false);
+      } catch (err) {
+        console.error("PDF load error:", err);
+        showToast("PDFを開けませんでした。ファイル形式を確認してください。");
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    function goToPage(num) {
+      if (!state.pdfDoc) return;
+      const target = Math.max(1, Math.min(state.totalPages, num));
+      if (state.viewMode === "swipe") {
+        if (target !== state.currentPage) renderSinglePage(target);
+      } else {
+        state.currentPage = target;
+        updateControlsUI();
+        const el = scrollStage.children[target - 1];
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }
+
+    // Direct 1-finger pan + 2-finger pinch-zoom + tap/swipe controller (zero iOS overflow clipping)
+    let dragActive = false;
+    let dragMoved = false;
+    let dragStartX = 0;
+    let dragStartY = 0;
+    let dragOriginPanX = 0;
+    let dragOriginPanY = 0;
+    let dragStartTime = 0;
+    let lastTouchX = 0;
+    let lastTouchY = 0;
+    let velX = 0;
+    let velY = 0;
+    let lastMoveTime = 0;
+    let inertiaRaf = null;
+
+    let isPinching = false;
+    let pinchStartDist = 0;
+    let pinchStartZoom = 1.0;
+    let pinchScale = 1.0;
+    let pinchAnchor = null;
+    let pinchStartMidX = 0;
+    let pinchStartMidY = 0;
+    let pinchStartPanX = 0;
+    let pinchStartPanY = 0;
+
+    let lastTapTime = 0;
+    let singleTapTimer = null;
+
+    function stopInertia() {
+      if (inertiaRaf) {
+        cancelAnimationFrame(inertiaRaf);
+        inertiaRaf = null;
+      }
+    }
+
+    function runInertia() {
+      stopInertia();
+      const friction = 0.92;
+      function step() {
+        velX *= friction;
+        velY *= friction;
+        if (Math.abs(velX) < 0.3 && Math.abs(velY) < 0.3) {
+          inertiaRaf = null;
+          return;
+        }
+        const next = clampPan(state.panX + velX, state.panY + velY);
+        if (next.x === state.panX && next.y === state.panY) {
+          inertiaRaf = null;
+          return;
+        }
+        state.panX = next.x;
+        state.panY = next.y;
+        applySingleTransform(1, state.panX, state.panY);
+        inertiaRaf = requestAnimationFrame(step);
+      }
+      inertiaRaf = requestAnimationFrame(step);
+    }
+
+    function getTouchDist(t1, t2) {
+      return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+    }
+
+    // Prevent Safari native gesture zoom everywhere in reader
+    readerViewport.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
+    readerViewport.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
+    readerViewport.addEventListener("gestureend", (e) => e.preventDefault(), { passive: false });
+
+    function handleSingleTap(clientX) {
+      const vw = window.innerWidth;
+      if (state.hudVisible) {
+        setHudVisible(false);
+        return;
+      }
+      if (state.viewMode === "swipe" && state.pageW <= vw + 4) {
+        if (clientX < vw * 0.22) {
+          if (state.currentPage > 1) goToPage(state.currentPage - 1);
+          return;
+        }
+        if (clientX > vw * 0.78) {
+          if (state.currentPage < state.totalPages) goToPage(state.currentPage + 1);
+          return;
+        }
+      }
+      setHudVisible(true);
+    }
+
+    function handleDoubleTap(clientX, clientY) {
+      if (!state.pdfDoc) return;
+      const stageRect = singlePageStage.getBoundingClientRect();
+      const vx = clientX - stageRect.left;
+      const vy = clientY - stageRect.top;
+      const anchor = state.pageW > 0 && state.pageH > 0 ? {
+        x: Math.max(0, Math.min(1, (vx - state.panX) / state.pageW)),
+        y: Math.max(0, Math.min(1, (vy - state.panY) / state.pageH)),
+        viewX: vx,
+        viewY: vy
+      } : null;
+
+      if (state.zoomMultiplier > 1.05) {
+        state.zoomMultiplier = 1.0;
+        updateControlsUI();
+        if (state.viewMode === "swipe") {
+          renderSinglePage(state.currentPage, null);
+        } else {
+          buildScrollMode();
+        }
+      } else {
+        state.zoomMultiplier = 2.0;
+        updateControlsUI();
+        if (state.viewMode === "swipe") {
+          renderSinglePage(state.currentPage, anchor);
+        } else {
+          buildScrollMode();
+        }
+      }
+    }
+
+    singlePageStage.addEventListener("touchstart", (e) => {
+      if (!state.pdfDoc) return;
+      stopInertia();
+      if (e.touches.length === 2) {
+        dragActive = false;
+        isPinching = true;
+        pinchStartDist = getTouchDist(e.touches[0], e.touches[1]) || 1;
+        pinchStartZoom = state.zoomMultiplier;
+        pinchScale = 1.0;
+        const stageRect = singlePageStage.getBoundingClientRect();
+        pinchStartMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - stageRect.left;
+        pinchStartMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - stageRect.top;
+        pinchStartPanX = state.panX;
+        pinchStartPanY = state.panY;
+        pinchAnchor = {
+          x: Math.max(0, Math.min(1, (pinchStartMidX - state.panX) / (state.pageW || 1))),
+          y: Math.max(0, Math.min(1, (pinchStartMidY - state.panY) / (state.pageH || 1))),
+          viewX: pinchStartMidX,
+          viewY: pinchStartMidY
+        };
+        return;
+      }
+      if (e.touches.length === 1) {
+        dragActive = true;
+        dragMoved = false;
+        dragStartX = lastTouchX = e.touches[0].clientX;
+        dragStartY = lastTouchY = e.touches[0].clientY;
+        dragOriginPanX = state.panX;
+        dragOriginPanY = state.panY;
+        dragStartTime = lastMoveTime = Date.now();
+        velX = 0;
+        velY = 0;
+      }
+    }, { passive: false });
+
+    singlePageStage.addEventListener("touchmove", (e) => {
+      if (!state.pdfDoc) return;
+      e.preventDefault();
+
+      if (isPinching && e.touches.length === 2) {
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        const targetZoom = Math.max(0.5, Math.min(4.0, pinchStartZoom * (dist / pinchStartDist)));
+        pinchScale = targetZoom / pinchStartZoom;
+
+        const stageRect = singlePageStage.getBoundingClientRect();
+        const curMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2 - stageRect.left;
+        const curMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2 - stageRect.top;
+        const liveTx = curMidX - (pinchStartMidX - pinchStartPanX) * pinchScale;
+        const liveTy = curMidY - (pinchStartMidY - pinchStartPanY) * pinchScale;
+        if (pinchAnchor) {
+          pinchAnchor.viewX = curMidX;
+          pinchAnchor.viewY = curMidY;
+        }
+        applySingleTransform(pinchScale, liveTx, liveTy);
+        return;
+      }
+
+      if (dragActive && e.touches.length === 1) {
+        const cx = e.touches[0].clientX;
+        const cy = e.touches[0].clientY;
+        const dx = cx - dragStartX;
+        const dy = cy - dragStartY;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+          dragMoved = true;
+        }
+
+        const now = Date.now();
+        const dt = Math.max(1, now - lastMoveTime);
+        velX = ((cx - lastTouchX) / dt) * 16;
+        velY = ((cy - lastTouchY) / dt) * 16;
+        lastTouchX = cx;
+        lastTouchY = cy;
+        lastMoveTime = now;
+
+        const { vw, vh } = getViewportSize();
+        const canPanX = state.pageW > vw + 1;
+        const canPanY = state.pageH > vh + 1;
+        if (canPanX || canPanY) {
+          const next = clampPan(
+            canPanX ? dragOriginPanX + dx : state.panX,
+            canPanY ? dragOriginPanY + dy : state.panY
+          );
+          state.panX = next.x;
+          state.panY = next.y;
+          applySingleTransform(1, state.panX, state.panY);
+        }
+      }
+    }, { passive: false });
+
+    singlePageStage.addEventListener("touchend", (e) => {
+      if (!state.pdfDoc) return;
+
+      if (isPinching && e.touches.length < 2) {
+        isPinching = false;
+        const newZoom = Math.max(0.5, Math.min(4.0, +(pinchStartZoom * pinchScale).toFixed(2)));
+        if (Math.abs(newZoom - state.zoomMultiplier) >= 0.03) {
+          state.zoomMultiplier = newZoom;
+          updateControlsUI();
+          renderSinglePage(state.currentPage, pinchAnchor);
+        } else {
+          applySingleTransform(1, state.panX, state.panY);
+        }
+        pinchAnchor = null;
+        return;
+      }
+
+      if (dragActive && e.touches.length === 0) {
+        dragActive = false;
+        const t = e.changedTouches[0];
+        const dx = t.clientX - dragStartX;
+        const dy = t.clientY - dragStartY;
+        const dt = Date.now() - dragStartTime;
+        const { vw } = getViewportSize();
+        const isZoomedHoriz = state.pageW > vw + 4;
+
+        if (!dragMoved) {
+          if (e.target && e.target.closest("a")) return;
+          e.preventDefault();
+          const now = Date.now();
+          if (now - lastTapTime < 280) {
+            clearTimeout(singleTapTimer);
+            lastTapTime = 0;
+            handleDoubleTap(t.clientX, t.clientY);
+          } else {
+            lastTapTime = now;
+            singleTapTimer = setTimeout(() => handleSingleTap(t.clientX), 240);
+          }
+          return;
+        }
+
+        // Swipe page turn when not horizontally zoomed
+        if (!isZoomedHoriz && dt < 450 && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          if (dx < 0 && state.currentPage < state.totalPages) {
+            goToPage(state.currentPage + 1);
+            return;
+          } else if (dx > 0 && state.currentPage > 1) {
+            goToPage(state.currentPage - 1);
+            return;
+          }
+        }
+
+        // Smooth momentum pan when zoomed
+        if (Math.abs(velX) > 1.2 || Math.abs(velY) > 1.2) {
+          runInertia();
+        }
+      }
+    }, { passive: false });
+
+    // Desktop mouse drag & click support on singlePageStage
+    let mouseDown = false;
+    let mouseMoved = false;
+    singlePageStage.addEventListener("mousedown", (e) => {
+      if (!state.pdfDoc || e.button !== 0 || e.target.closest("a")) return;
+      stopInertia();
+      mouseDown = true;
+      mouseMoved = false;
+      dragStartX = e.clientX;
+      dragStartY = e.clientY;
+      dragOriginPanX = state.panX;
+      dragOriginPanY = state.panY;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!mouseDown) return;
+      const dx = e.clientX - dragStartX;
+      const dy = e.clientY - dragStartY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) mouseMoved = true;
+      const next = clampPan(dragOriginPanX + dx, dragOriginPanY + dy);
+      state.panX = next.x;
+      state.panY = next.y;
+      applySingleTransform(1, state.panX, state.panY);
+    });
+
+    window.addEventListener("mouseup", (e) => {
+      if (!mouseDown) return;
+      mouseDown = false;
+      if (!mouseMoved && !e.target.closest("a")) {
+        const now = Date.now();
+        if (now - lastTapTime < 280) {
+          clearTimeout(singleTapTimer);
+          lastTapTime = 0;
+          handleDoubleTap(e.clientX, e.clientY);
+        } else {
+          lastTapTime = now;
+          singleTapTimer = setTimeout(() => handleSingleTap(e.clientX), 240);
+        }
+      }
+    });
+
+    // Wheel scroll on desktop in singlePageStage
+    singlePageStage.addEventListener("wheel", (e) => {
+      if (!state.pdfDoc) return;
+      const { vw, vh } = getViewportSize();
+      if (state.pageW > vw + 1 || state.pageH > vh + 1) {
+        e.preventDefault();
+        const next = clampPan(state.panX - e.deltaX, state.panY - e.deltaY);
+        state.panX = next.x;
+        state.panY = next.y;
+        applySingleTransform(1, state.panX, state.panY);
+      }
+    }, { passive: false });
+
+    // Scroll-mode horizontal drag & tap-for-HUD
+    let scrollTouchStartX = 0;
+    let scrollTouchStartY = 0;
+    let scrollOriginPanX = 0;
+    let scrollDraggingHoriz = false;
+    let scrollPinching = false;
+
+    scrollStage.addEventListener("touchstart", (e) => {
+      if (!state.pdfDoc) return;
+      if (e.touches.length === 2) {
+        scrollPinching = true;
+        pinchStartDist = getTouchDist(e.touches[0], e.touches[1]) || 1;
+        pinchStartZoom = state.zoomMultiplier;
+        pinchScale = 1.0;
+        return;
+      }
+      if (e.touches.length === 1) {
+        scrollTouchStartX = e.touches[0].clientX;
+        scrollTouchStartY = e.touches[0].clientY;
+        scrollOriginPanX = state.scrollPanX;
+        scrollDraggingHoriz = false;
+      }
+    }, { passive: true });
+
+    scrollStage.addEventListener("touchmove", (e) => {
+      if (!state.pdfDoc) return;
+      if (scrollPinching && e.touches.length === 2) {
+        e.preventDefault();
+        const dist = getTouchDist(e.touches[0], e.touches[1]);
+        const targetZoom = Math.max(0.5, Math.min(4.0, pinchStartZoom * (dist / pinchStartDist)));
+        pinchScale = targetZoom / pinchStartZoom;
+        return;
+      }
+      if (e.touches.length === 1 && state.scrollPageW > (readerViewport.clientWidth || window.innerWidth) + 2) {
+        const dx = e.touches[0].clientX - scrollTouchStartX;
+        const dy = e.touches[0].clientY - scrollTouchStartY;
+        if (!scrollDraggingHoriz && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+          scrollDraggingHoriz = true;
+        }
+        if (scrollDraggingHoriz) {
+          applyScrollPanX(scrollOriginPanX + dx);
+        }
+      }
+    }, { passive: false });
+
+    scrollStage.addEventListener("touchend", (e) => {
+      if (!state.pdfDoc) return;
+      if (scrollPinching && e.touches.length < 2) {
+        scrollPinching = false;
+        const newZoom = Math.max(0.5, Math.min(4.0, +(pinchStartZoom * pinchScale).toFixed(2)));
+        if (Math.abs(newZoom - state.zoomMultiplier) >= 0.03) {
+          state.zoomMultiplier = newZoom;
+          updateControlsUI();
+          buildScrollMode();
+        }
+      }
+    }, { passive: true });
+
+    scrollStage.addEventListener("click", (e) => {
+      if (!state.pdfDoc || e.target.closest("a")) return;
+      const now = Date.now();
+      if (now - lastTapTime < 280) {
+        clearTimeout(singleTapTimer);
+        lastTapTime = 0;
+        handleDoubleTap(e.clientX, e.clientY);
+      } else {
+        lastTapTime = now;
+        singleTapTimer = setTimeout(() => setHudVisible(!state.hudVisible), 240);
+      }
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (!driveModal.classList.contains("hidden")) {
+        if (e.key === "Escape") driveModal.classList.add("hidden");
+        return;
+      }
+      if (!state.pdfDoc) return;
+      if (e.key === "ArrowRight" || e.key === " ") {
+        e.preventDefault();
+        goToPage(state.currentPage + 1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        goToPage(state.currentPage - 1);
+      } else if (e.key === "Escape" || e.key === "m" || e.key === "M") {
+        setHudVisible(!state.hudVisible);
+      }
+    });
+
+    let resizeTimer = null;
+    window.addEventListener("resize", () => {
+      if (!state.pdfDoc) return;
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => refreshView(), 180);
+    });
+
+    window.addEventListener("dragover", (e) => e.preventDefault());
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (file && (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf"))) {
+        readLocalFile(file);
+      }
+    });
+
+    function readLocalFile(file) {
+      const reader = new FileReader();
+      reader.onload = () => {
+        loadPdfData(new Uint8Array(reader.result), file.name);
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    function openDriveModal() {
+      inputClientId.value = state.driveClientId;
+      inputFolderId.value = state.driveFolderId;
+      driveModal.classList.remove("hidden");
+    }
+
+    document.getElementById("btnWelcomeLocal").addEventListener("click", () => localFileInput.click());
+    document.getElementById("btnWelcomeDrive").addEventListener("click", openDriveModal);
+    document.getElementById("btnOpenLocal").addEventListener("click", () => localFileInput.click());
+    document.getElementById("btnOpenDrive").addEventListener("click", openDriveModal);
+    document.getElementById("btnDriveViaFiles").addEventListener("click", () => {
+      driveModal.classList.add("hidden");
+      localFileInput.click();
+    });
+
+    localFileInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (file) {
+        readLocalFile(file);
+        e.target.value = "";
+      }
+    });
+
+    document.getElementById("btnCloseHud").addEventListener("click", () => setHudVisible(false));
+    document.getElementById("btnPrevPage").addEventListener("click", () => goToPage(state.currentPage - 1));
+    document.getElementById("btnNextPage").addEventListener("click", () => goToPage(state.currentPage + 1));
+
+    pageSlider.addEventListener("input", (e) => {
+      pageIndicator.textContent = `${e.target.value} / ${state.totalPages}`;
+    });
+    pageSlider.addEventListener("change", (e) => {
+      goToPage(parseInt(e.target.value, 10));
+    });
+
+    modeSwipeBtn.addEventListener("click", () => {
+      state.viewMode = "swipe";
+      storageSet("purepdf_viewMode", "swipe");
+      updateControlsUI();
+      refreshView();
+    });
+
+    modeScrollBtn.addEventListener("click", () => {
+      state.viewMode = "scroll";
+      storageSet("purepdf_viewMode", "scroll");
+      updateControlsUI();
+      refreshView();
+    });
+
+    fitPageBtn.addEventListener("click", () => {
+      state.fitMode = "page";
+      state.zoomMultiplier = 1.0;
+      updateControlsUI();
+      refreshView();
+    });
+
+    fitWidthBtn.addEventListener("click", () => {
+      state.fitMode = "width";
+      state.zoomMultiplier = 1.0;
+      updateControlsUI();
+      refreshView();
+    });
+
+    document.getElementById("btnZoomIn").addEventListener("click", () => {
+      state.zoomMultiplier = Math.min(4.0, +(state.zoomMultiplier + 0.25).toFixed(2));
+      updateControlsUI();
+      refreshView();
+    });
+
+    document.getElementById("btnZoomOut").addEventListener("click", () => {
+      state.zoomMultiplier = Math.max(0.5, +(state.zoomMultiplier - 0.25).toFixed(2));
+      updateControlsUI();
+      refreshView();
+    });
+
+    document.getElementById("btnThemeCycle").addEventListener("click", () => {
+      const order = ["white", "gray", "dark"];
+      state.theme = order[(order.indexOf(state.theme) + 1) % order.length];
+      applyTheme();
+      refreshView();
+    });
+
+    document.getElementById("btnCloseDriveModal").addEventListener("click", () => {
+      driveModal.classList.add("hidden");
+    });
+
+    driveModal.addEventListener("click", (e) => {
+      if (e.target === driveModal) driveModal.classList.add("hidden");
+    });
+
+    function switchDriveTab(tab) {
+      const activeCls = ["bg-white", "text-slate-900", "shadow-sm"];
+      const inactiveCls = ["text-slate-600"];
+      if (tab === "files") {
+        panelDriveFiles.classList.remove("hidden");
+        panelDriveSetup.classList.add("hidden");
+        tabDriveFiles.classList.add(...activeCls);
+        tabDriveFiles.classList.remove(...inactiveCls);
+        tabDriveSetup.classList.remove(...activeCls);
+        tabDriveSetup.classList.add(...inactiveCls);
+      } else {
+        panelDriveSetup.classList.remove("hidden");
+        panelDriveFiles.classList.add("hidden");
+        tabDriveSetup.classList.add(...activeCls);
+        tabDriveSetup.classList.remove(...inactiveCls);
+        tabDriveFiles.classList.remove(...activeCls);
+        tabDriveFiles.classList.add(...inactiveCls);
+      }
+    }
+
+    tabDriveFiles.addEventListener("click", () => switchDriveTab("files"));
+    tabDriveSetup.addEventListener("click", () => switchDriveTab("setup"));
+
+    document.getElementById("btnSaveDriveConfig").addEventListener("click", () => {
+      state.driveClientId = inputClientId.value.trim();
+      state.driveFolderId = inputFolderId.value.trim();
+      storageSet("purepdf_clientId", state.driveClientId);
+      storageSet("purepdf_folderId", state.driveFolderId);
+      showToast("Google Drive接続設定を保存しました");
+      switchDriveTab("files");
+    });
+
+    function ensureGisLoaded() {
+      return new Promise((resolve, reject) => {
+        if (window.google && window.google.accounts && window.google.accounts.oauth2) {
+          resolve();
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.onload = () => resolve();
+        script.onerror = () => reject(new Error("Google認証スクリプトを読み込めませんでした"));
+        document.head.appendChild(script);
+      });
+    }
+
+    document.getElementById("btnDriveConnect").addEventListener("click", async () => {
+      if (!state.driveClientId) {
+        showToast("先に「接続設定」タブでクライアントIDを入力してください");
+        switchDriveTab("setup");
+        return;
+      }
+      driveStatusMsg.textContent = "Googleログイン画面を準備中...";
+      try {
+        await ensureGisLoaded();
+        const tokenClient = google.accounts.oauth2.initTokenClient({
+          client_id: state.driveClientId,
+          scope: "https://www.googleapis.com/auth/drive.readonly",
+          callback: async (resp) => {
+            if (resp.error) {
+              driveStatusMsg.textContent = `認証エラー: ${resp.error}`;
+              return;
+            }
+            state.driveAccessToken = resp.access_token;
+            await fetchDrivePdfList();
+          }
+        });
+        tokenClient.requestAccessToken({ prompt: "" });
+      } catch (err) {
+        driveStatusMsg.textContent = "Googleログインを開けませんでした。HTTPS公開URLで開くか、上の「ファイル」経由をご利用ください。";
+      }
+    });
+
+    async function fetchDrivePdfList() {
+      if (!state.driveAccessToken) return;
+      driveStatusMsg.textContent = "PDF一覧を取得中...";
+      try {
+        let q = "mimeType='application/pdf' and trashed=false";
+        if (state.driveFolderId) {
+          q += ` and '${state.driveFolderId}' in parents`;
+        }
+        const url =
+          "https://www.googleapis.com/drive/v3/files?fields=files(id,name,modifiedTime,size)&orderBy=modifiedTime%20desc&pageSize=50&q=" +
+          encodeURIComponent(q);
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${state.driveAccessToken}` }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.driveFiles = data.files || [];
+        driveSearchWrap.classList.remove("hidden");
+        renderDriveFileList("");
+      } catch (err) {
+        driveStatusMsg.textContent = "PDF一覧の取得に失敗しました。フォルダIDや権限を確認してください。";
+      }
+    }
+
+    function renderDriveFileList(keyword) {
+      const kw = keyword.trim().toLowerCase();
+      const filtered = state.driveFiles.filter((f) => f.name.toLowerCase().includes(kw));
+      driveFileList.innerHTML = "";
+
+      if (filtered.length === 0) {
+        driveStatusMsg.textContent = "該当するPDFが見つかりませんでした。";
+        driveStatusMsg.classList.remove("hidden");
+        return;
+      }
+      driveStatusMsg.classList.add("hidden");
+
+      filtered.forEach((file) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "w-full text-left px-3 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 active:bg-slate-100 flex items-center justify-between gap-2 transition";
+        const dateStr = file.modifiedTime ? file.modifiedTime.slice(0, 10) : "";
+        btn.innerHTML = `
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-slate-900 truncate"></div>
+            <div class="text-[11px] text-slate-500 mt-0.5">${dateStr}</div>
+          </div>
+          <span class="text-xs font-medium text-blue-600 shrink-0">開く</span>
+        `;
+        btn.querySelector(".truncate").textContent = file.name;
+        btn.addEventListener("click", () => openDrivePdf(file));
+        driveFileList.appendChild(btn);
+      });
+    }
+
+    driveSearchInput.addEventListener("input", (e) => {
+      renderDriveFileList(e.target.value);
+    });
+
+    async function openDrivePdf(file) {
+      if (!state.driveAccessToken) return;
+      driveModal.classList.add("hidden");
+      setLoading(true, `${file.name} をDriveから取得中...`);
+      try {
+        const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(file.id)}?alt=media`;
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${state.driveAccessToken}` }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = await res.arrayBuffer();
+        await loadPdfData(new Uint8Array(buf), file.name);
+      } catch (err) {
+        setLoading(false);
+        showToast("Google Driveからのダウンロードに失敗しました");
+      }
+    }
+
+    window.addEventListener("load", () => {
+      if (window.lucide) {
+        lucide.createIcons();
+      }
+      applyTheme();
+      updateControlsUI();
+    });
+  </script>
+</body>
+</html>
