@@ -141,6 +141,28 @@
       background-color: rgba(37, 99, 235, 0.12);
     }
 
+    /* Ultra-thin edge progress line (never covers text) */
+    #edgeProgressWrap {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      z-index: 15;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.08);
+      transition: opacity 0.2s ease;
+    }
+    .theme-dark #edgeProgressWrap {
+      background: rgba(255, 255, 255, 0.12);
+    }
+    #edgeProgressFill {
+      height: 100%;
+      width: 0%;
+      background: #2563eb;
+      transition: width 0.2s ease;
+    }
+
     .hud-panel {
       transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
     }
@@ -181,9 +203,9 @@
 
   <input id="localFileInput" type="file" accept="application/pdf,.pdf" class="hidden" />
 
-  <!-- CLEAN START SCREEN (Hidden completely once a PDF is opened) -->
-  <section id="welcomeScreen" class="fixed inset-0 z-20 flex items-center justify-center bg-slate-50 px-5" style="padding-top: var(--safe-top); padding-bottom: var(--safe-bottom);">
-    <div class="w-full max-w-sm bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-5">
+  <!-- CLEAN START SCREEN (Auto-skipped when restoring last PDF) -->
+  <section id="welcomeScreen" class="fixed inset-0 z-20 flex items-center justify-center bg-slate-50 px-5 overflow-y-auto" style="padding-top: var(--safe-top); padding-bottom: var(--safe-bottom);">
+    <div class="w-full max-w-sm bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-5 my-4">
       <div class="flex items-center gap-3">
         <div class="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0">
           <i data-lucide="file-text" class="w-5 h-5"></i>
@@ -205,15 +227,20 @@
         </button>
       </div>
 
+      <!-- Recent PDFs on Welcome Screen -->
+      <div id="welcomeHistorySection" class="hidden pt-3 border-t border-slate-100 space-y-2">
+        <div class="text-xs font-semibold text-slate-700">最近読んだPDF（端末に保存済み）</div>
+        <div id="welcomeHistoryList" class="space-y-1.5 max-h-48 overflow-y-auto"></div>
+      </div>
+
       <div class="pt-2 border-t border-slate-100 text-[11px] text-slate-500 space-y-1 leading-relaxed">
-        <p>・iPhoneの「ファイル」画面からGoogle Drive内のPDFを直接開けます。</p>
-        <p>・閲覧中はページ番号やツールバーを一切表示しません。</p>
+        <p>・一度開いたPDFは自動保存され、次回は前回のページからすぐ開きます。</p>
         <p>・画面中央タップでメニュー、左右スワイプでページ送りできます。</p>
       </div>
     </div>
   </section>
 
-  <!-- PURE READING VIEWPORT (ZERO OVERLAYS) -->
+  <!-- PURE READING VIEWPORT -->
   <main id="readerViewport" class="no-scrollbar" aria-label="PDF閲覧エリア">
     <div id="singlePageStage" class="hidden">
       <div id="singlePageWrap" class="pdf-page-wrap">
@@ -232,6 +259,11 @@
     </div>
   </main>
 
+  <!-- Ultra-thin 2px bottom progress line -->
+  <div id="edgeProgressWrap" class="hidden">
+    <div id="edgeProgressFill"></div>
+  </div>
+
   <!-- Toast notification -->
   <div id="toastEl" class="hidden fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-medium shadow-xl max-w-[90vw] text-center"></div>
 
@@ -246,11 +278,15 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
-        <button id="btnOpenLocal" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-semibold transition">
+        <button id="btnOpenHistory" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-semibold transition">
+          <i data-lucide="history" class="w-3.5 h-3.5"></i>
+          <span>履歴</span>
+        </button>
+        <button id="btnOpenLocal" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-semibold transition">
           <i data-lucide="folder-open" class="w-3.5 h-3.5"></i>
           <span>ファイル</span>
         </button>
-        <button id="btnOpenDrive" type="button" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 active:bg-slate-700 text-white text-xs font-semibold transition">
+        <button id="btnOpenDrive" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 active:bg-slate-700 text-white text-xs font-semibold transition">
           <i data-lucide="hard-drive" class="w-3.5 h-3.5"></i>
           <span>Drive</span>
         </button>
@@ -294,13 +330,37 @@
           <button id="btnZoomIn" type="button" aria-label="拡大" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
           </button>
-          <button id="btnThemeCycle" type="button" aria-label="背景色切替" title="背景色切替（白／グレー／ダーク）" class="ml-1 w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition">
+          <button id="btnToggleProgressBar" type="button" aria-label="進捗バー表示切替" title="画面下端の進捗バー表示切替" class="ml-1 w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition">
+            <i data-lucide="panel-bottom" class="w-3.5 h-3.5"></i>
+          </button>
+          <button id="btnThemeCycle" type="button" aria-label="背景色切替" title="背景色切替（白／グレー／ダーク）" class="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-700 transition">
             <i data-lucide="sun-moon" class="w-3.5 h-3.5"></i>
           </button>
         </div>
       </div>
     </div>
   </footer>
+
+  <!-- HISTORY MODAL -->
+  <div id="historyModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
+    <div class="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[82vh] flex flex-col overflow-hidden" style="padding-bottom: var(--safe-bottom);">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <i data-lucide="history" class="w-4 h-4 text-slate-900"></i>
+          <h2 class="text-sm font-bold text-slate-900">最近読んだPDF（最大10件保存）</h2>
+        </div>
+        <button id="btnCloseHistoryModal" type="button" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="p-4 overflow-y-auto flex-1 space-y-2">
+        <div id="modalHistoryList" class="space-y-2"></div>
+        <div id="modalHistoryEmpty" class="hidden text-center py-8 text-xs text-slate-500">
+          保存されているPDF履歴はありません。
+        </div>
+      </div>
+    </div>
+  </div>
 
   <!-- GOOGLE DRIVE MODAL -->
   <div id="driveModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
@@ -373,7 +433,7 @@
           <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 text-xs text-slate-600 space-y-1.5 leading-relaxed">
             <div class="font-semibold text-slate-800">自分専用で使う手順（無料・審査不要）</div>
             <ol class="list-decimal pl-4 space-y-1">
-              <li>このHTMLをGitHub PagesやCloudflare Pages等に公開（HTTPS URLを取得）</li>
+              <li>このHTMLをGitHub Pages等に公開（HTTPS URLを取得）</li>
               <li>Google Cloud Consoleで「Google Drive API」を有効化</li>
               <li>OAuth同意画面を「外部・テスト」にし、自分のGmailをテストユーザーに追加</li>
               <li>認証情報で「ウェブアプリケーション」のクライアントIDを作成し、公開URLを「承認済みJavaScript生成元」に登録</li>
@@ -405,6 +465,128 @@
       } catch (e) {}
     }
 
+    // IndexedDB Storage for PDF binaries + reading history (max 10 files)
+    const DB_NAME = "purepdf_store";
+    const DB_VERSION = 1;
+    const STORE_NAME = "pdfs";
+    const MAX_HISTORY = 10;
+
+    function openPdfDb() {
+      return new Promise((resolve, reject) => {
+        if (!window.indexedDB) {
+          reject(new Error("IndexedDB unavailable"));
+          return;
+        }
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(STORE_NAME)) {
+            db.createObjectStore(STORE_NAME, { keyPath: "name" });
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function dbSavePdf(name, uint8Array, currentPage, totalPages) {
+      try {
+        const db = await openPdfDb();
+        const copyBuffer = uint8Array.slice().buffer;
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        store.put({
+          name,
+          data: copyBuffer,
+          currentPage,
+          totalPages,
+          updatedAt: Date.now()
+        });
+        await new Promise((res, rej) => {
+          tx.oncomplete = res;
+          tx.onerror = rej;
+        });
+
+        // Prune oldest if exceeding MAX_HISTORY
+        const all = await dbListHistory(false);
+        if (all.length > MAX_HISTORY) {
+          const txDel = db.transaction(STORE_NAME, "readwrite");
+          const sDel = txDel.objectStore(STORE_NAME);
+          for (let i = MAX_HISTORY; i < all.length; i++) {
+            sDel.delete(all[i].name);
+          }
+        }
+      } catch (e) {
+        // Ignore quota / private mode errors gracefully
+      }
+    }
+
+    async function dbUpdatePage(name, currentPage) {
+      try {
+        const db = await openPdfDb();
+        const tx = db.transaction(STORE_NAME, "readwrite");
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.get(name);
+        req.onsuccess = () => {
+          const rec = req.result;
+          if (rec) {
+            rec.currentPage = currentPage;
+            rec.updatedAt = Date.now();
+            store.put(rec);
+          }
+        };
+      } catch (e) {}
+    }
+
+    async function dbGetPdf(name) {
+      try {
+        const db = await openPdfDb();
+        return await new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const req = tx.objectStore(STORE_NAME).get(name);
+          req.onsuccess = () => resolve(req.result || null);
+          req.onerror = () => resolve(null);
+        });
+      } catch (e) {
+        return null;
+      }
+    }
+
+    async function dbListHistory(includeData = false) {
+      try {
+        const db = await openPdfDb();
+        return await new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, "readonly");
+          const req = tx.objectStore(STORE_NAME).getAll();
+          req.onsuccess = () => {
+            const list = (req.result || []).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+            if (includeData) {
+              resolve(list);
+            } else {
+              resolve(list.map(({ name, currentPage, totalPages, updatedAt }) => ({
+                name, currentPage, totalPages, updatedAt
+              })));
+            }
+          };
+          req.onerror = () => resolve([]);
+        });
+      } catch (e) {
+        return [];
+      }
+    }
+
+    async function dbDeletePdf(name) {
+      try {
+        const db = await openPdfDb();
+        await new Promise((resolve) => {
+          const tx = db.transaction(STORE_NAME, "readwrite");
+          tx.objectStore(STORE_NAME).delete(name);
+          tx.oncomplete = resolve;
+          tx.onerror = resolve;
+        });
+      } catch (e) {}
+    }
+
     const state = {
       pdfDoc: null,
       docName: "PurePDF",
@@ -414,6 +596,7 @@
       fitMode: storageGet("purepdf_fitMode", "page"),
       zoomMultiplier: 1.0,
       theme: storageGet("purepdf_theme", "white"),
+      showEdgeProgress: storageGet("purepdf_edgeProgress", "1") !== "0",
       hudVisible: false,
       renderTask: null,
       driveAccessToken: null,
@@ -431,6 +614,8 @@
     };
 
     const welcomeScreen = document.getElementById("welcomeScreen");
+    const welcomeHistorySection = document.getElementById("welcomeHistorySection");
+    const welcomeHistoryList = document.getElementById("welcomeHistoryList");
     const readerViewport = document.getElementById("readerViewport");
     const singlePageStage = document.getElementById("singlePageStage");
     const singlePageWrap = document.getElementById("singlePageWrap");
@@ -440,6 +625,8 @@
     const loadingOverlay = document.getElementById("loadingOverlay");
     const loadingText = document.getElementById("loadingText");
     const toastEl = document.getElementById("toastEl");
+    const edgeProgressWrap = document.getElementById("edgeProgressWrap");
+    const edgeProgressFill = document.getElementById("edgeProgressFill");
 
     const hudTop = document.getElementById("hudTop");
     const hudBottom = document.getElementById("hudBottom");
@@ -454,6 +641,9 @@
     const fitWidthBtn = document.getElementById("fitWidth");
 
     const localFileInput = document.getElementById("localFileInput");
+    const historyModal = document.getElementById("historyModal");
+    const modalHistoryList = document.getElementById("modalHistoryList");
+    const modalHistoryEmpty = document.getElementById("modalHistoryEmpty");
     const driveModal = document.getElementById("driveModal");
     const tabDriveFiles = document.getElementById("tabDriveFiles");
     const tabDriveSetup = document.getElementById("tabDriveSetup");
@@ -516,6 +706,15 @@
       pageSlider.value = String(state.currentPage);
       pageIndicator.textContent = `${state.currentPage} / ${state.totalPages}`;
       zoomLabel.textContent = `${Math.round(state.zoomMultiplier * 100)}%`;
+
+      // Update ultra-thin edge progress bar
+      if (state.pdfDoc && state.totalPages > 0 && state.showEdgeProgress) {
+        const pct = Math.max(0, Math.min(100, (state.currentPage / state.totalPages) * 100));
+        edgeProgressFill.style.width = `${pct}%`;
+        edgeProgressWrap.classList.remove("hidden");
+      } else {
+        edgeProgressWrap.classList.add("hidden");
+      }
 
       const activeCls = ["bg-white", "text-slate-900", "shadow-sm"];
       const inactiveCls = ["text-slate-600"];
@@ -629,11 +828,17 @@
       }
     }
 
+    function persistCurrentPage(pageNum) {
+      storageSet(`purepdf_lastpage_${state.docName}`, pageNum);
+      storageSet("purepdf_lastDocName", state.docName);
+      dbUpdatePage(state.docName, pageNum);
+    }
+
     async function renderSinglePage(pageNum, anchor = null) {
       if (!state.pdfDoc) return;
       const safePage = Math.max(1, Math.min(state.totalPages, pageNum));
       state.currentPage = safePage;
-      storageSet(`purepdf_lastpage_${state.docName}`, safePage);
+      persistCurrentPage(safePage);
       updateControlsUI();
 
       if (state.renderTask) {
@@ -742,7 +947,7 @@
               }
               if (entry.intersectionRatio > 0.35) {
                 state.currentPage = pNum;
-                storageSet(`purepdf_lastpage_${state.docName}`, pNum);
+                persistCurrentPage(pNum);
                 updateControlsUI();
               }
             }
@@ -805,13 +1010,14 @@
       }
     }
 
-    async function loadPdfData(uint8Array, fileName) {
+    async function loadPdfData(uint8Array, fileName, { saveToDb = true, startPageOverride = null } = {}) {
       if (!window.pdfjsLib) {
         showToast("PDFライブラリの読み込みに失敗しました");
         return;
       }
       setLoading(true, `${fileName} を読み込み中...`);
       try {
+        const dataCopy = uint8Array.slice();
         const loadingTask = pdfjsLib.getDocument({
           data: uint8Array,
           cMapUrl: "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/cmaps/",
@@ -823,9 +1029,18 @@
         state.docName = fileName;
         state.totalPages = pdf.numPages;
 
-        const savedPage = parseInt(storageGet(`purepdf_lastpage_${fileName}`, "1"), 10);
+        const savedPage = startPageOverride !== null
+          ? startPageOverride
+          : parseInt(storageGet(`purepdf_lastpage_${fileName}`, "1"), 10);
         state.currentPage = savedPage >= 1 && savedPage <= pdf.numPages ? savedPage : 1;
         state.zoomMultiplier = 1.0;
+
+        storageSet("purepdf_lastDocName", fileName);
+        if (saveToDb) {
+          await dbSavePdf(fileName, dataCopy, state.currentPage, pdf.numPages);
+        } else {
+          await dbUpdatePage(fileName, state.currentPage);
+        }
 
         welcomeScreen.classList.add("hidden");
         updateControlsUI();
@@ -839,6 +1054,88 @@
       }
     }
 
+    async function openFromHistory(name) {
+      const rec = await dbGetPdf(name);
+      if (!rec || !rec.data) {
+        showToast("保存されたPDFが見つかりませんでした");
+        return;
+      }
+      historyModal.classList.add("hidden");
+      await loadPdfData(new Uint8Array(rec.data), rec.name, {
+        saveToDb: false,
+        startPageOverride: rec.currentPage || 1
+      });
+    }
+
+    function formatDateShort(ts) {
+      if (!ts) return "";
+      const d = new Date(ts);
+      const m = d.getMonth() + 1;
+      const day = d.getDate();
+      const hh = String(d.getHours()).padStart(2, "0");
+      const mm = String(d.getMinutes()).padStart(2, "0");
+      return `${m}/${day} ${hh}:${mm}`;
+    }
+
+    function createHistoryRow(item, onDeleted) {
+      const row = document.createElement("div");
+      row.className = "flex items-center gap-2 p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 transition";
+
+      const mainBtn = document.createElement("button");
+      mainBtn.type = "button";
+      mainBtn.className = "flex-1 min-w-0 text-left";
+      mainBtn.innerHTML = `
+        <div class="text-xs font-semibold text-slate-900 truncate"></div>
+        <div class="text-[11px] text-slate-500 mt-0.5 tabular-nums">${item.currentPage || 1} / ${item.totalPages || "?"} ページ ・ ${formatDateShort(item.updatedAt)}</div>
+      `;
+      mainBtn.querySelector(".truncate").textContent = item.name;
+      mainBtn.addEventListener("click", () => openFromHistory(item.name));
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.ariaLabel = "履歴から削除";
+      delBtn.className = "w-7 h-7 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 flex items-center justify-center shrink-0 transition";
+      delBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>`;
+      delBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await dbDeletePdf(item.name);
+        if (onDeleted) onDeleted();
+      });
+
+      row.appendChild(mainBtn);
+      row.appendChild(delBtn);
+      return row;
+    }
+
+    async function renderWelcomeHistory() {
+      const list = await dbListHistory(false);
+      welcomeHistoryList.innerHTML = "";
+      if (list.length === 0) {
+        welcomeHistorySection.classList.add("hidden");
+        return;
+      }
+      welcomeHistorySection.classList.remove("hidden");
+      list.forEach((item) => {
+        welcomeHistoryList.appendChild(createHistoryRow(item, renderWelcomeHistory));
+      });
+    }
+
+    async function renderModalHistory() {
+      const list = await dbListHistory(false);
+      modalHistoryList.innerHTML = "";
+      if (list.length === 0) {
+        modalHistoryEmpty.classList.remove("hidden");
+        return;
+      }
+      modalHistoryEmpty.classList.add("hidden");
+      list.forEach((item) => {
+        modalHistoryList.appendChild(createHistoryRow(item, () => {
+          renderModalHistory();
+          renderWelcomeHistory();
+        }));
+      });
+    }
+
     function goToPage(num) {
       if (!state.pdfDoc) return;
       const target = Math.max(1, Math.min(state.totalPages, num));
@@ -846,13 +1143,14 @@
         if (target !== state.currentPage) renderSinglePage(target);
       } else {
         state.currentPage = target;
+        persistCurrentPage(target);
         updateControlsUI();
         const el = scrollStage.children[target - 1];
         if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
       }
     }
 
-    // Direct 1-finger pan + 2-finger pinch-zoom + tap/swipe controller (zero iOS overflow clipping)
+    // Direct 1-finger pan + 2-finger pinch-zoom + tap/swipe controller
     let dragActive = false;
     let dragMoved = false;
     let dragStartX = 0;
@@ -914,7 +1212,6 @@
       return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
     }
 
-    // Prevent Safari native gesture zoom everywhere in reader
     readerViewport.addEventListener("gesturestart", (e) => e.preventDefault(), { passive: false });
     readerViewport.addEventListener("gesturechange", (e) => e.preventDefault(), { passive: false });
     readerViewport.addEventListener("gestureend", (e) => e.preventDefault(), { passive: false });
@@ -1099,7 +1396,6 @@
           return;
         }
 
-        // Swipe page turn when not horizontally zoomed
         if (!isZoomedHoriz && dt < 450 && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
           if (dx < 0 && state.currentPage < state.totalPages) {
             goToPage(state.currentPage + 1);
@@ -1110,14 +1406,12 @@
           }
         }
 
-        // Smooth momentum pan when zoomed
         if (Math.abs(velX) > 1.2 || Math.abs(velY) > 1.2) {
           runInertia();
         }
       }
     }, { passive: false });
 
-    // Desktop mouse drag & click support on singlePageStage
     let mouseDown = false;
     let mouseMoved = false;
     singlePageStage.addEventListener("mousedown", (e) => {
@@ -1158,7 +1452,6 @@
       }
     });
 
-    // Wheel scroll on desktop in singlePageStage
     singlePageStage.addEventListener("wheel", (e) => {
       if (!state.pdfDoc) return;
       const { vw, vh } = getViewportSize();
@@ -1171,7 +1464,6 @@
       }
     }, { passive: false });
 
-    // Scroll-mode horizontal drag & tap-for-HUD
     let scrollTouchStartX = 0;
     let scrollTouchStartY = 0;
     let scrollOriginPanX = 0;
@@ -1247,6 +1539,10 @@
         if (e.key === "Escape") driveModal.classList.add("hidden");
         return;
       }
+      if (!historyModal.classList.contains("hidden")) {
+        if (e.key === "Escape") historyModal.classList.add("hidden");
+        return;
+      }
       if (!state.pdfDoc) return;
       if (e.key === "ArrowRight" || e.key === " ") {
         e.preventDefault();
@@ -1278,7 +1574,7 @@
     function readLocalFile(file) {
       const reader = new FileReader();
       reader.onload = () => {
-        loadPdfData(new Uint8Array(reader.result), file.name);
+        loadPdfData(new Uint8Array(reader.result), file.name, { saveToDb: true });
       };
       reader.readAsArrayBuffer(file);
     }
@@ -1293,6 +1589,17 @@
     document.getElementById("btnWelcomeDrive").addEventListener("click", openDriveModal);
     document.getElementById("btnOpenLocal").addEventListener("click", () => localFileInput.click());
     document.getElementById("btnOpenDrive").addEventListener("click", openDriveModal);
+    document.getElementById("btnOpenHistory").addEventListener("click", () => {
+      renderModalHistory();
+      historyModal.classList.remove("hidden");
+    });
+    document.getElementById("btnCloseHistoryModal").addEventListener("click", () => {
+      historyModal.classList.add("hidden");
+    });
+    historyModal.addEventListener("click", (e) => {
+      if (e.target === historyModal) historyModal.classList.add("hidden");
+    });
+
     document.getElementById("btnDriveViaFiles").addEventListener("click", () => {
       driveModal.classList.add("hidden");
       localFileInput.click();
@@ -1333,6 +1640,7 @@
 
     fitPageBtn.addEventListener("click", () => {
       state.fitMode = "page";
+      storageSet("purepdf_fitMode", "page");
       state.zoomMultiplier = 1.0;
       updateControlsUI();
       refreshView();
@@ -1340,6 +1648,7 @@
 
     fitWidthBtn.addEventListener("click", () => {
       state.fitMode = "width";
+      storageSet("purepdf_fitMode", "width");
       state.zoomMultiplier = 1.0;
       updateControlsUI();
       refreshView();
@@ -1355,6 +1664,13 @@
       state.zoomMultiplier = Math.max(0.5, +(state.zoomMultiplier - 0.25).toFixed(2));
       updateControlsUI();
       refreshView();
+    });
+
+    document.getElementById("btnToggleProgressBar").addEventListener("click", () => {
+      state.showEdgeProgress = !state.showEdgeProgress;
+      storageSet("purepdf_edgeProgress", state.showEdgeProgress ? "1" : "0");
+      updateControlsUI();
+      showToast(state.showEdgeProgress ? "画面下端の進捗バーを表示" : "進捗バーを非表示");
     });
 
     document.getElementById("btnThemeCycle").addEventListener("click", () => {
@@ -1516,19 +1832,33 @@
         });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const buf = await res.arrayBuffer();
-        await loadPdfData(new Uint8Array(buf), file.name);
+        await loadPdfData(new Uint8Array(buf), file.name, { saveToDb: true });
       } catch (err) {
         setLoading(false);
         showToast("Google Driveからのダウンロードに失敗しました");
       }
     }
 
-    window.addEventListener("load", () => {
+    window.addEventListener("load", async () => {
       if (window.lucide) {
         lucide.createIcons();
       }
       applyTheme();
       updateControlsUI();
+
+      // Auto-restore last opened PDF immediately if available
+      const lastDocName = storageGet("purepdf_lastDocName", "");
+      if (lastDocName) {
+        const rec = await dbGetPdf(lastDocName);
+        if (rec && rec.data) {
+          await loadPdfData(new Uint8Array(rec.data), rec.name, {
+            saveToDb: false,
+            startPageOverride: rec.currentPage || 1
+          });
+          return;
+        }
+      }
+      await renderWelcomeHistory();
     });
   </script>
 </body>
