@@ -170,6 +170,19 @@
       margin-bottom: 0;
     }
 
+    .search-hl {
+      background: #fef08a;
+      color: #0f172a;
+      border-radius: 3px;
+      padding: 0 2px;
+      font-weight: 600;
+    }
+
+    .theme-dark .search-hl {
+      background: #ca8a04;
+      color: #ffffff;
+    }
+
     .reflow-meta {
       font-size: 0.85em;
       color: #475569;
@@ -431,6 +444,9 @@
       </div>
 
       <div class="flex items-center gap-1.5 shrink-0">
+        <button id="btnOpenSearch" type="button" aria-label="PDF内を検索" title="PDF内を検索" class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 transition">
+          <i data-lucide="search" class="w-4 h-4"></i>
+        </button>
         <button id="btnOpenHistory" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 text-xs font-semibold transition">
           <i data-lucide="history" class="w-3.5 h-3.5"></i>
           <span>履歴</span>
@@ -494,6 +510,29 @@
       </div>
     </div>
   </footer>
+
+  <!-- SEARCH MODAL -->
+  <div id="searchModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
+    <div class="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl max-h-[85vh] flex flex-col overflow-hidden" style="padding-bottom: var(--safe-bottom);">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center gap-2">
+        <div class="relative flex-1 flex items-center">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 pointer-events-none"></i>
+          <input id="pdfSearchInput" type="search" enterkeyhint="search" autocomplete="off" placeholder="銘柄名・コード・キーワードで検索..." class="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-100 text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-900 focus:bg-white transition" />
+          <button id="btnClearSearch" type="button" aria-label="入力をクリア" class="hidden absolute right-2 w-6 h-6 rounded-full text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 flex items-center justify-center">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <button id="btnCloseSearchModal" type="button" aria-label="検索を閉じる" class="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 shrink-0">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <div class="px-4 py-2 bg-slate-50/80 border-b border-slate-100 flex items-center justify-between gap-2">
+        <span id="searchStatusMsg" class="text-[11px] text-slate-500 truncate">銘柄コードや社名、キーワードで全ページを検索できます。</span>
+        <button id="btnClearHighlight" type="button" class="hidden text-[11px] font-semibold text-blue-600 hover:text-blue-700 shrink-0">ハイライト解除</button>
+      </div>
+      <div id="searchResultList" class="p-3 overflow-y-auto flex-1 space-y-2"></div>
+    </div>
+  </div>
 
   <!-- HISTORY MODAL -->
   <div id="historyModal" class="hidden fixed inset-0 z-40 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-xs p-0 sm:p-4">
@@ -765,7 +804,11 @@
       panY: 0,
       scrollPanX: 0,
       scrollPageW: 0,
-      reflowFontSize: parseInt(storageGet("purepdf_reflowFont", "17"), 10) || 17
+      reflowFontSize: parseInt(storageGet("purepdf_reflowFont", "17"), 10) || 17,
+      searchIndex: [],
+      searchIndexDocName: "",
+      searchIndexingPromise: null,
+      searchQuery: ""
     };
 
     const welcomeScreen = document.getElementById("welcomeScreen");
@@ -798,6 +841,14 @@
     const fitWidthBtn = document.getElementById("fitWidth");
 
     const localFileInput = document.getElementById("localFileInput");
+    const btnOpenSearch = document.getElementById("btnOpenSearch");
+    const searchModal = document.getElementById("searchModal");
+    const pdfSearchInput = document.getElementById("pdfSearchInput");
+    const btnClearSearch = document.getElementById("btnClearSearch");
+    const btnCloseSearchModal = document.getElementById("btnCloseSearchModal");
+    const searchStatusMsg = document.getElementById("searchStatusMsg");
+    const btnClearHighlight = document.getElementById("btnClearHighlight");
+    const searchResultList = document.getElementById("searchResultList");
     const historyModal = document.getElementById("historyModal");
     const modalHistoryList = document.getElementById("modalHistoryList");
     const modalHistoryEmpty = document.getElementById("modalHistoryEmpty");
@@ -865,6 +916,16 @@
       zoomLabel.textContent = state.viewMode === "reflow"
         ? `${state.reflowFontSize}px`
         : `${Math.round(state.zoomMultiplier * 100)}%`;
+
+      if (btnOpenSearch) {
+        btnOpenSearch.classList.toggle("bg-blue-100", Boolean(state.searchQuery));
+        btnOpenSearch.classList.toggle("text-blue-700", Boolean(state.searchQuery));
+        btnOpenSearch.classList.toggle("bg-slate-100", !state.searchQuery);
+        btnOpenSearch.classList.toggle("text-slate-800", !state.searchQuery);
+      }
+      if (btnClearHighlight) {
+        btnClearHighlight.classList.toggle("hidden", !state.searchQuery);
+      }
 
       if (state.pdfDoc && state.totalPages > 0 && state.showEdgeProgress) {
         const pct = Math.max(0, Math.min(100, (state.currentPage / state.totalPages) * 100));
@@ -1190,6 +1251,74 @@
       return out.length ? out : [text];
     }
 
+    function buildNormalizedMap(str) {
+      let norm = "";
+      const map = [];
+      for (let i = 0; i < str.length; i++) {
+        const piece = str[i].normalize("NFKC").toLowerCase();
+        for (let k = 0; k < piece.length; k++) {
+          norm += piece[k];
+          map.push(i);
+        }
+      }
+      return { norm, map };
+    }
+
+    function getSearchTerms(query) {
+      if (!query) return [];
+      return query.trim().normalize("NFKC").toLowerCase().split(/\s+/).filter(Boolean);
+    }
+
+    function appendHighlightedText(parentEl, text, query) {
+      const terms = getSearchTerms(query);
+      if (!terms.length || !text) {
+        parentEl.textContent = text;
+        return false;
+      }
+      const { norm, map } = buildNormalizedMap(text);
+      const ranges = [];
+      for (const term of terms) {
+        let from = 0;
+        while (from < norm.length) {
+          const idx = norm.indexOf(term, from);
+          if (idx === -1) break;
+          const origStart = map[idx];
+          const origEnd = map[idx + term.length - 1] + 1;
+          ranges.push([origStart, origEnd]);
+          from = idx + term.length;
+        }
+      }
+      if (!ranges.length) {
+        parentEl.textContent = text;
+        return false;
+      }
+      ranges.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+      const merged = [];
+      for (const r of ranges) {
+        const last = merged[merged.length - 1];
+        if (last && r[0] <= last[1]) {
+          last[1] = Math.max(last[1], r[1]);
+        } else {
+          merged.push([r[0], r[1]]);
+        }
+      }
+      let cursor = 0;
+      for (const [start, end] of merged) {
+        if (start > cursor) {
+          parentEl.appendChild(document.createTextNode(text.slice(cursor, start)));
+        }
+        const mark = document.createElement("mark");
+        mark.className = "search-hl";
+        mark.textContent = text.slice(start, end);
+        parentEl.appendChild(mark);
+        cursor = end;
+      }
+      if (cursor < text.length) {
+        parentEl.appendChild(document.createTextNode(text.slice(cursor)));
+      }
+      return true;
+    }
+
     async function renderReflowPage(pageNum) {
       if (!state.pdfDoc) return;
       const safePage = Math.max(1, Math.min(state.totalPages, pageNum));
@@ -1497,17 +1626,17 @@
             const h3 = document.createElement("h3");
             h3.className = blk.isMain ? "reflow-heading title-main" : "reflow-heading";
             h3.style.fontSize = `${Math.round(state.reflowFontSize * blk.scale)}px`;
-            h3.textContent = blk.text;
+            appendHighlightedText(h3, blk.text, state.searchQuery);
             article.appendChild(h3);
           } else if (blk.type === "lead") {
             const div = document.createElement("div");
             div.className = "reflow-lead";
-            div.textContent = blk.text;
+            appendHighlightedText(div, blk.text, state.searchQuery);
             article.appendChild(div);
           } else if (blk.type === "meta") {
             const p = document.createElement("p");
             p.className = "reflow-meta";
-            p.textContent = blk.text;
+            appendHighlightedText(p, blk.text, state.searchQuery);
             article.appendChild(p);
           } else if (blk.type === "para") {
             const p = document.createElement("p");
@@ -1516,7 +1645,7 @@
             sentences.forEach((sent) => {
               const span = document.createElement("span");
               span.className = "reflow-sentence";
-              span.textContent = sent;
+              appendHighlightedText(span, sent, state.searchQuery);
               p.appendChild(span);
             });
             article.appendChild(p);
@@ -1579,6 +1708,14 @@
         reflowStage.appendChild(article);
         readerViewport.scrollTop = 0;
         readerViewport.scrollLeft = 0;
+        if (state.searchQuery) {
+          const firstMark = article.querySelector("mark.search-hl");
+          if (firstMark) {
+            requestAnimationFrame(() => {
+              firstMark.scrollIntoView({ behavior: "smooth", block: "center" });
+            });
+          }
+        }
       } catch (err) {
         console.error("Reflow render error:", err);
         reflowStage.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">このページの最適化表示に失敗しました。</p>`;
@@ -1627,6 +1764,13 @@
         state.pdfDoc = pdf;
         state.docName = fileName;
         state.totalPages = pdf.numPages;
+        state.searchIndex = [];
+        state.searchIndexDocName = "";
+        state.searchIndexingPromise = null;
+        state.searchQuery = "";
+        if (pdfSearchInput) pdfSearchInput.value = "";
+        if (searchResultList) searchResultList.innerHTML = "";
+        if (btnClearSearch) btnClearSearch.classList.add("hidden");
 
         const savedPage = startPageOverride !== null
           ? startPageOverride
@@ -2216,6 +2360,10 @@
     });
 
     window.addEventListener("keydown", (e) => {
+      if (!searchModal.classList.contains("hidden")) {
+        if (e.key === "Escape") searchModal.classList.add("hidden");
+        return;
+      }
       if (!driveModal.classList.contains("hidden")) {
         if (e.key === "Escape") driveModal.classList.add("hidden");
         return;
@@ -2225,6 +2373,11 @@
         return;
       }
       if (!state.pdfDoc) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        openSearchModal();
+        return;
+      }
       if (e.key === "ArrowRight" || e.key === " ") {
         e.preventDefault();
         goToPage(state.currentPage + 1);
@@ -2259,6 +2412,264 @@
       };
       reader.readAsArrayBuffer(file);
     }
+
+    async function ensureSearchIndex() {
+      if (!state.pdfDoc) return [];
+      if (state.searchIndexDocName === state.docName && state.searchIndex.length === state.totalPages) {
+        return state.searchIndex;
+      }
+      if (state.searchIndexingPromise) {
+        return state.searchIndexingPromise;
+      }
+      const targetDoc = state.pdfDoc;
+      const targetName = state.docName;
+      const total = state.totalPages;
+
+      state.searchIndexingPromise = (async () => {
+        const pages = [];
+        for (let p = 1; p <= total; p++) {
+          if (state.pdfDoc !== targetDoc) break;
+          if (p === 1 || p % 5 === 0 || p === total) {
+            searchStatusMsg.textContent = `全${total}ページのテキストを準備中... (${p} / ${total})`;
+          }
+          try {
+            const page = await targetDoc.getPage(p);
+            const tc = await page.getTextContent();
+            const rawItems = [];
+            for (const it of tc.items) {
+              if (!it.str || !it.str.trim()) continue;
+              rawItems.push({
+                str: it.str,
+                x: it.transform[4],
+                y: it.transform[5]
+              });
+            }
+            // Sort top-to-bottom (higher y first in PDF coords), left-to-right
+            rawItems.sort((a, b) => (Math.abs(b.y - a.y) > 4 ? b.y - a.y : a.x - b.x));
+            let title = "";
+            if (rawItems.length > 0) {
+              const firstY = rawItems[0].y;
+              const firstLineParts = [];
+              for (const it of rawItems) {
+                if (Math.abs(it.y - firstY) <= 6) {
+                  firstLineParts.push(it.str.trim());
+                } else {
+                  break;
+                }
+              }
+              title = stripBracketNotes(firstLineParts.join(" ")).slice(0, 60);
+            }
+            const joined = rawItems.map((it) => it.str).join(" ").replace(/\s+/g, " ").trim();
+            const cleanText = stripBracketNotes(joined);
+            const normText = joined.normalize("NFKC").toLowerCase();
+            pages.push({
+              page: p,
+              title: title || `${p}ページ`,
+              text: cleanText || joined,
+              normText
+            });
+          } catch (e) {
+            pages.push({ page: p, title: `${p}ページ`, text: "", normText: "" });
+          }
+          if (p % 8 === 0) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+        if (state.pdfDoc === targetDoc) {
+          state.searchIndex = pages;
+          state.searchIndexDocName = targetName;
+        }
+        state.searchIndexingPromise = null;
+        return pages;
+      })();
+
+      return state.searchIndexingPromise;
+    }
+
+    function buildSnippet(text, terms) {
+      if (!text) return "";
+      const { norm, map } = buildNormalizedMap(text);
+      let firstIdx = -1;
+      for (const t of terms) {
+        const idx = norm.indexOf(t);
+        if (idx !== -1 && (firstIdx === -1 || idx < firstIdx)) {
+          firstIdx = idx;
+        }
+      }
+      if (firstIdx === -1) return text.slice(0, 72);
+      const origPos = map[firstIdx] || 0;
+      const start = Math.max(0, origPos - 22);
+      const end = Math.min(text.length, origPos + 54);
+      return (start > 0 ? "…" : "") + text.slice(start, end) + (end < text.length ? "…" : "");
+    }
+
+    async function runPdfSearch(rawQuery) {
+      if (!state.pdfDoc) return;
+      const trimmed = rawQuery.trim();
+      btnClearSearch.classList.toggle("hidden", !trimmed);
+      if (!trimmed) {
+        searchResultList.innerHTML = "";
+        searchStatusMsg.textContent = "銘柄コードや社名、キーワードで全ページを検索できます。";
+        return;
+      }
+
+      const terms = getSearchTerms(trimmed);
+      const index = await ensureSearchIndex();
+      // Guard against stale query after async indexing
+      if (pdfSearchInput.value.trim() !== trimmed) return;
+
+      const hits = [];
+      let totalMatches = 0;
+
+      for (const entry of index) {
+        let allMatch = true;
+        let pageMatches = 0;
+        for (const t of terms) {
+          let pos = entry.normText.indexOf(t);
+          if (pos === -1) {
+            allMatch = false;
+            break;
+          }
+          while (pos !== -1) {
+            pageMatches++;
+            pos = entry.normText.indexOf(t, pos + t.length);
+          }
+        }
+        if (allMatch) {
+          totalMatches += pageMatches;
+          hits.push({
+            page: entry.page,
+            title: entry.title,
+            count: pageMatches,
+            snippet: buildSnippet(entry.text, terms)
+          });
+        }
+      }
+
+      searchResultList.innerHTML = "";
+      if (hits.length === 0) {
+        searchStatusMsg.textContent = `「${trimmed}」に一致するページは見つかりませんでした。`;
+        return;
+      }
+
+      searchStatusMsg.textContent = `${hits.length}ページで一致（計${totalMatches}件）`;
+
+      hits.forEach((hit) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "w-full text-left p-3 rounded-xl border border-slate-200 hover:bg-slate-50 active:bg-slate-100 transition space-y-1";
+
+        const topRow = document.createElement("div");
+        topRow.className = "flex items-center justify-between gap-2";
+
+        const leftWrap = document.createElement("div");
+        leftWrap.className = "flex items-center gap-2 min-w-0";
+
+        const pageBadge = document.createElement("span");
+        pageBadge.className = "px-1.5 py-0.5 rounded-md bg-slate-900 text-white text-[10px] font-bold tabular-nums shrink-0";
+        pageBadge.textContent = `P.${hit.page}`;
+
+        const titleEl = document.createElement("span");
+        titleEl.className = "text-xs font-semibold text-slate-900 truncate";
+        appendHighlightedText(titleEl, hit.title, trimmed);
+
+        leftWrap.appendChild(pageBadge);
+        leftWrap.appendChild(titleEl);
+
+        const countEl = document.createElement("span");
+        countEl.className = "text-[11px] font-medium text-slate-500 shrink-0 tabular-nums";
+        countEl.textContent = `${hit.count}件`;
+
+        topRow.appendChild(leftWrap);
+        topRow.appendChild(countEl);
+
+        const snipEl = document.createElement("div");
+        snipEl.className = "text-[11px] text-slate-600 leading-relaxed line-clamp-2";
+        appendHighlightedText(snipEl, hit.snippet, trimmed);
+
+        btn.appendChild(topRow);
+        btn.appendChild(snipEl);
+
+        btn.addEventListener("click", () => {
+          state.searchQuery = trimmed;
+          searchModal.classList.add("hidden");
+          setHudVisible(false);
+          updateControlsUI();
+          if (state.viewMode === "reflow" && hit.page === state.currentPage) {
+            renderReflowPage(hit.page);
+          } else {
+            goToPage(hit.page);
+          }
+        });
+
+        searchResultList.appendChild(btn);
+      });
+    }
+
+    function openSearchModal() {
+      if (!state.pdfDoc) {
+        showToast("先にPDFを開いてください");
+        return;
+      }
+      searchModal.classList.remove("hidden");
+      btnClearHighlight.classList.toggle("hidden", !state.searchQuery);
+      setTimeout(() => {
+        pdfSearchInput.focus();
+        pdfSearchInput.select();
+      }, 60);
+      ensureSearchIndex().then(() => {
+        if (pdfSearchInput.value.trim()) {
+          runPdfSearch(pdfSearchInput.value);
+        } else {
+          searchStatusMsg.textContent = `全${state.totalPages}ページを検索できます（銘柄コード・社名・キーワード）。`;
+        }
+      });
+    }
+
+    let searchDebounceTimer = null;
+    pdfSearchInput.addEventListener("input", (e) => {
+      const val = e.target.value;
+      btnClearSearch.classList.toggle("hidden", !val.trim());
+      clearTimeout(searchDebounceTimer);
+      searchDebounceTimer = setTimeout(() => runPdfSearch(val), 150);
+    });
+
+    pdfSearchInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        clearTimeout(searchDebounceTimer);
+        runPdfSearch(pdfSearchInput.value);
+        pdfSearchInput.blur();
+      }
+    });
+
+    btnClearSearch.addEventListener("click", () => {
+      pdfSearchInput.value = "";
+      btnClearSearch.classList.add("hidden");
+      state.searchQuery = "";
+      updateControlsUI();
+      searchResultList.innerHTML = "";
+      searchStatusMsg.textContent = `全${state.totalPages}ページを検索できます（銘柄コード・社名・キーワード）。`;
+      if (state.viewMode === "reflow" && state.pdfDoc) {
+        renderReflowPage(state.currentPage);
+      }
+      pdfSearchInput.focus();
+    });
+
+    btnClearHighlight.addEventListener("click", () => {
+      state.searchQuery = "";
+      updateControlsUI();
+      if (state.viewMode === "reflow" && state.pdfDoc) {
+        renderReflowPage(state.currentPage);
+      }
+      showToast("検索ハイライトを解除しました");
+    });
+
+    btnOpenSearch.addEventListener("click", openSearchModal);
+    btnCloseSearchModal.addEventListener("click", () => searchModal.classList.add("hidden"));
+    searchModal.addEventListener("click", (e) => {
+      if (e.target === searchModal) searchModal.classList.add("hidden");
+    });
 
     function openDriveModal() {
       inputClientId.value = state.driveClientId;
