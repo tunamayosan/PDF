@@ -122,9 +122,18 @@
     .reflow-heading {
       font-weight: 700;
       line-height: 1.4;
-      margin-top: 1.15em;
-      margin-bottom: 0.45em;
+      margin-top: 1.35em;
+      margin-bottom: 0.55em;
+      padding-left: 10px;
+      border-left: 3px solid #1e3a5f;
       color: #0f172a;
+    }
+
+    .reflow-heading.title-main {
+      padding-left: 0;
+      border-left: none;
+      margin-top: 0;
+      margin-bottom: 0.35em;
     }
 
     .reflow-heading:first-child {
@@ -133,10 +142,43 @@
 
     .theme-dark .reflow-heading {
       color: #93c5fd;
+      border-left-color: #60a5fa;
+    }
+
+    .reflow-lead {
+      font-weight: 700;
+      line-height: 1.5;
+      margin-top: 0.9em;
+      margin-bottom: 0.25em;
+      color: #0f172a;
+    }
+
+    .theme-dark .reflow-lead {
+      color: #f1f5f9;
     }
 
     .reflow-paragraph {
-      margin-bottom: 0.85em;
+      margin-bottom: 0.95em;
+    }
+
+    .reflow-sentence {
+      display: block;
+      margin-bottom: 0.42em;
+    }
+
+    .reflow-sentence:last-child {
+      margin-bottom: 0;
+    }
+
+    .reflow-meta {
+      font-size: 0.85em;
+      color: #475569;
+      margin-bottom: 0.9em;
+      line-height: 1.6;
+    }
+
+    .theme-dark .reflow-meta {
+      color: #94a3b8;
     }
 
     .reflow-visual-wrap {
@@ -1118,7 +1160,36 @@
       }
     }
 
-    // Smartphone Reflow Mode: auto-wrap text at chosen font size while preserving tables/charts as cropped images
+    // Smartphone Reflow Mode: clean Japanese reading (hide [...], break on 。, preserve spaces & headings, crop tables/charts)
+    function stripBracketNotes(text) {
+      return text
+        .replace(/[［\[]\s*[^］\]]*\s*[］\]]/g, "")
+        .replace(/[ 	]{2,}/g, " ")
+        .trim();
+    }
+
+    function splitJapaneseSentences(text) {
+      const out = [];
+      let buf = "";
+      let parenDepth = 0;
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        buf += ch;
+        if (ch === "（" || ch === "(" || ch === "「") parenDepth++;
+        else if ((ch === "）" || ch === ")" || ch === "」") && parenDepth > 0) parenDepth--;
+        if (ch === "。" && parenDepth === 0) {
+          const nextCh = text[i + 1];
+          if (nextCh !== "」" && nextCh !== "）" && nextCh !== ")") {
+            const trimmed = buf.trim();
+            if (trimmed) out.push(trimmed);
+            buf = "";
+          }
+        }
+      }
+      if (buf.trim()) out.push(buf.trim());
+      return out.length ? out : [text];
+    }
+
     async function renderReflowPage(pageNum) {
       if (!state.pdfDoc) return;
       const safePage = Math.max(1, Math.min(state.totalPages, pageNum));
@@ -1133,7 +1204,6 @@
         const renderScale = 2.0;
         const viewport = page.getViewport({ scale: renderScale });
 
-        // Render offscreen canvas to crop tables & charts cleanly
         const offCanvas = document.createElement("canvas");
         offCanvas.width = Math.floor(viewport.width);
         offCanvas.height = Math.floor(viewport.height);
@@ -1145,7 +1215,9 @@
         const textContent = await page.getTextContent();
         const items = [];
         for (const it of textContent.items) {
-          if (!it.str || !it.str.trim()) continue;
+          if (!it.str) continue;
+          // Keep full-width/explicit spaces as positional gaps, skip purely empty whitespace items
+          if (!it.str.trim()) continue;
           const pt = viewport.convertToViewportPoint(it.transform[4], it.transform[5]);
           const h = Math.max(8, (it.height || Math.hypot(it.transform[2], it.transform[3]) || 10) * renderScale);
           const w = Math.max(2, (it.width || 0) * renderScale);
@@ -1156,7 +1228,8 @@
             top: pt[1] - h * 0.85,
             bottom: pt[1] + h * 0.2,
             w,
-            h
+            h,
+            fontName: it.fontName || ""
           });
         }
 
@@ -1181,7 +1254,6 @@
           }
         }
 
-        // Analyze each line: text vs table/chart
         const heights = lines.map((l) => l.h).sort((a, b) => a - b);
         const medianH = heights.length ? heights[Math.floor(heights.length / 2)] : 16;
 
@@ -1190,44 +1262,65 @@
 
         lines.forEach((line) => {
           line.items.sort((a, b) => a.x - b.x);
-          let text = "";
+          let rawText = "";
           let largeGaps = 0;
           let prevEnd = null;
-          for (const it of line.items) {
+          let leadSplitIdx = -1;
+
+          for (let idx = 0; idx < line.items.length; idx++) {
+            const it = line.items[idx];
             if (prevEnd !== null) {
               const gap = it.x - prevEnd;
               if (gap > Math.max(16, line.h * 1.35)) {
                 largeGaps++;
-                text += " ";
-              } else if (gap > line.h * 0.22 && !text.endsWith(" ")) {
-                text += " ";
+                rawText += "　";
+              } else if (gap >= line.h * 0.52) {
+                // Preserve intentional full-width / visual space from original PDF
+                if (leadSplitIdx === -1 && rawText.trim().length >= 4 && rawText.trim().length <= 32) {
+                  leadSplitIdx = rawText.length;
+                }
+                rawText += "　";
+              } else if (gap > line.h * 0.18 && !rawText.endsWith(" ") && !rawText.endsWith("　")) {
+                rawText += " ";
               }
             }
-            text += it.str;
+            rawText += it.str;
             prevEnd = it.x + it.w;
             minContentX = Math.min(minContentX, it.x);
             maxContentX = Math.max(maxContentX, it.x + it.w);
           }
-          line.text = text.trim();
+
+          line.rawText = rawText.trim();
+          line.text = stripBracketNotes(line.rawText);
           line.left = line.items[0].x;
           line.right = line.items[line.items.length - 1].x + line.items[line.items.length - 1].w;
 
-          // Heuristic: table/chart row if multiple wide columns or numeric tabular pattern
-          const tokens = line.text.split(/\s+/);
+          // Detect explicit full-width space lead-in (e.g., "独自の磁石配列と製造の外部委託　永久磁石を...")
+          const fwSpacePos = line.text.indexOf("　");
+          line.hasLeadSplit =
+            (fwSpacePos >= 4 && fwSpacePos <= 32 && line.text.length - fwSpacePos > 8) ||
+            (leadSplitIdx >= 4 && leadSplitIdx <= 32 && line.text.length - leadSplitIdx > 8);
+
+          // Table / chart row detection (use rawText before bracket stripping)
+          const tokens = line.rawText.split(/[\s　]+/).filter(Boolean);
           const numTokens = tokens.filter((t) => /^[-+−]?[\d,.]+[%％倍億円万]*$|^—$|^[1-4]Q$/.test(t)).length;
-          const isChartLegend = /■/.test(line.text) || /^(1Q|2Q|3Q|4Q)(\s+(1Q|2Q|3Q|4Q))*$/.test(line.text);
-          const isTableLike = largeGaps >= 2 || (largeGaps >= 1 && numTokens >= 2) || (tokens.length >= 4 && numTokens / tokens.length >= 0.5) || isChartLegend;
+          const isChartLegend = /■/.test(line.rawText) || /^(1Q|2Q|3Q|4Q)(\s+(1Q|2Q|3Q|4Q))*$/.test(line.rawText);
+          const isTableLike =
+            largeGaps >= 2 ||
+            (largeGaps >= 1 && numTokens >= 2) ||
+            (tokens.length >= 4 && numTokens / tokens.length >= 0.5) ||
+            isChartLegend;
           line.isVisual = isTableLike;
         });
 
-        // Mark isolated single short lines sandwiched inside visual regions
+        // Mark isolated short lines sandwiched inside visual regions
         for (let i = 1; i < lines.length - 1; i++) {
-          if (!lines[i].isVisual && lines[i - 1].isVisual && lines[i + 1].isVisual && lines[i].text.length < 28) {
+          if (!lines[i].isVisual && lines[i - 1].isVisual && lines[i + 1].isVisual && lines[i].rawText.length < 28) {
             lines[i].isVisual = true;
           }
         }
 
-        // Scan offscreen canvas for non-white graphic blocks (charts/borders) between text lines
+        // Scan offscreen canvas for non-white graphic blocks (charts/borders)
         const imgData = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height).data;
         function rowHasInk(y) {
           const yi = Math.max(0, Math.min(offCanvas.height - 1, Math.floor(y)));
@@ -1241,7 +1334,6 @@
           return false;
         }
 
-        // Build ordered blocks: visual regions & text lines
         const visualRanges = [];
         for (const l of lines) {
           if (l.isVisual) {
@@ -1249,8 +1341,7 @@
           }
         }
 
-        // Detect chart/graphic gaps not covered by any line
-        const textLines = lines.filter((l) => !l.isVisual);
+        const textLines = lines.filter((l) => !l.isVisual && l.text.length > 0);
         let prevBottom = 0;
         for (const tl of textLines) {
           if (tl.top - prevBottom > 44) {
@@ -1282,7 +1373,6 @@
           }
         }
 
-        // Merge overlapping/close visual ranges
         visualRanges.sort((a, b) => a.top - b.top);
         const mergedVisuals = [];
         for (const vr of visualRanges) {
@@ -1294,13 +1384,20 @@
           }
         }
 
-        // Re-assign any text line falling inside a merged visual range as visual
         const finalTextLines = textLines.filter((tl) => {
           const mid = (tl.top + tl.bottom) / 2;
           return !mergedVisuals.some((v) => mid >= v.top && mid <= v.bottom);
         });
 
-        // Combine text lines and visual blocks in top-to-bottom order
+        // Estimate normal vertical gap between consecutive body lines
+        const gaps = [];
+        for (let i = 1; i < finalTextLines.length; i++) {
+          const g = finalTextLines[i].top - finalTextLines[i - 1].bottom;
+          if (g > 0 && g < medianH * 2.5) gaps.push(g);
+        }
+        gaps.sort((a, b) => a - b);
+        const medianGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : medianH * 0.35;
+
         const blocks = [];
         let vIdx = 0;
         let currentPara = null;
@@ -1313,6 +1410,8 @@
           currentPara = null;
         }
 
+        const knownHeadingRe = /^(何の会社？|この会社の強み・特徴|決算の概要|増収・増益の要因|増収・減益の要因|減収・増益の要因|減収・減益の要因|増収・赤字継続の要因|減収・赤字継続の要因|参照資料|業績の概要|業績ハイライト|\d+[\.．]\s*[^\s。]+)$/;
+
         for (let i = 0; i < finalTextLines.length; i++) {
           const l = finalTextLines[i];
           while (vIdx < mergedVisuals.length && mergedVisuals[vIdx].top < l.top) {
@@ -1321,21 +1420,54 @@
             vIdx++;
           }
 
-          const isHeading =
-            l.h >= medianH * 1.18 ||
-            (l.text.length <= 26 && !/[。、，．]$/.test(l.text) && (i === 0 || l.top - finalTextLines[i - 1].bottom > l.h * 0.9));
+          const prevLine = i > 0 ? finalTextLines[i - 1] : null;
+          const vGap = prevLine ? (l.top - prevLine.bottom) : 999;
+          const isMainTitle = i === 0 && l.h >= medianH * 1.25;
+          const isMetaSubLine = /^単位：|^(\d{2}\/\d{1,2}期|株価|予想PER)/.test(l.text);
 
-          if (isHeading) {
+          const isKnownHeading = knownHeadingRe.test(l.text);
+          const isShortStandaloneHeading =
+            !isMetaSubLine &&
+            !l.hasLeadSplit &&
+            l.text.length <= 24 &&
+            !/[。、，．]$/.test(l.text) &&
+            (l.h >= medianH * 1.12 || (vGap > Math.max(medianGap * 1.45, l.h * 0.45) && (l.right - minContentX) < bodyWidthEst * 0.55));
+
+          if (isMainTitle || isKnownHeading || isShortStandaloneHeading) {
             flushPara();
-            blocks.push({ type: "heading", text: l.text, scale: l.h >= medianH * 1.35 ? 1.25 : 1.08 });
+            blocks.push({
+              type: "heading",
+              text: l.text,
+              isMain: isMainTitle,
+              scale: isMainTitle ? 1.28 : (l.h >= medianH * 1.25 ? 1.18 : 1.06)
+            });
             continue;
           }
 
-          const startsBullet = /^[・•●■▪▶［\[]/.test(l.text);
-          const prevLine = i > 0 ? finalTextLines[i - 1] : null;
-          const bigVerticalGap = prevLine ? (l.top - prevLine.bottom > l.h * 0.95) : false;
+          if (isMetaSubLine) {
+            flushPara();
+            blocks.push({ type: "meta", text: l.text });
+            continue;
+          }
+
+          // Bold lead-in item (e.g. "独自の磁石配列と製造の外部委託　永久磁石を...")
+          if (l.hasLeadSplit) {
+            flushPara();
+            const splitPos = l.text.indexOf("　");
+            if (splitPos > 0) {
+              const leadTitle = l.text.slice(0, splitPos).trim();
+              const leadBody = l.text.slice(splitPos + 1).trim();
+              blocks.push({ type: "lead", text: leadTitle });
+              currentPara = { text: leadBody };
+              continue;
+            }
+          }
+
+          const startsBullet = /^[・•●■▪▶]/.test(l.text);
+          const bigVerticalGap = prevLine ? (vGap > Math.max(medianGap * 1.55, l.h * 0.55)) : false;
+          const prevEndedSentence = prevLine ? /[。！？]$/.test(prevLine.text) : false;
           const prevEndedShort = prevLine
-            ? (/[。！？）\)]$/.test(prevLine.text) && (prevLine.right - minContentX) < bodyWidthEst * 0.85)
+            ? (prevEndedSentence && (prevLine.right - minContentX) < bodyWidthEst * 0.88)
             : false;
 
           if (!currentPara || startsBullet || bigVerticalGap || prevEndedShort) {
@@ -1351,7 +1483,6 @@
           vIdx++;
         }
 
-        // Render DOM
         const article = document.createElement("article");
         article.className = "reflow-article";
         article.style.fontSize = `${state.reflowFontSize}px`;
@@ -1364,14 +1495,30 @@
         for (const blk of blocks) {
           if (blk.type === "heading") {
             const h3 = document.createElement("h3");
-            h3.className = "reflow-heading";
+            h3.className = blk.isMain ? "reflow-heading title-main" : "reflow-heading";
             h3.style.fontSize = `${Math.round(state.reflowFontSize * blk.scale)}px`;
             h3.textContent = blk.text;
             article.appendChild(h3);
+          } else if (blk.type === "lead") {
+            const div = document.createElement("div");
+            div.className = "reflow-lead";
+            div.textContent = blk.text;
+            article.appendChild(div);
+          } else if (blk.type === "meta") {
+            const p = document.createElement("p");
+            p.className = "reflow-meta";
+            p.textContent = blk.text;
+            article.appendChild(p);
           } else if (blk.type === "para") {
             const p = document.createElement("p");
             p.className = "reflow-paragraph";
-            p.textContent = blk.text;
+            const sentences = splitJapaneseSentences(blk.text);
+            sentences.forEach((sent) => {
+              const span = document.createElement("span");
+              span.className = "reflow-sentence";
+              span.textContent = sent;
+              p.appendChild(span);
+            });
             article.appendChild(p);
           } else if (blk.type === "visual") {
             const top = Math.max(0, Math.floor(blk.range.top));
@@ -1399,7 +1546,6 @@
           article.innerHTML = `<p class="text-xs text-slate-500 text-center py-8">このページには抽出できるテキストがありませんでした。「1社めくり」または「縦スクロール」に切り替えてご覧ください。</p>`;
         }
 
-        // Inline end-of-page navigation (appears only after scrolling to the end, never floats over text)
         if (state.totalPages > 1) {
           const nav = document.createElement("div");
           nav.className = "reflow-footer-nav";
@@ -2408,8 +2554,11 @@
     }
 
     window.addEventListener("load", async () => {
+      if (navigator.storage && navigator.storage.persist) {
+        navigator.storage.persist().catch(() => {});
+      }
       if ("serviceWorker" in navigator) {
-        navigator.serviceWorker.register("./sw.js").then((reg) => {
+        navigator.serviceWorker.register("./sw.js").then(() => {
           const badge = document.getElementById("offlineBadge");
           if (badge) badge.classList.remove("hidden");
         }).catch(() => {});
