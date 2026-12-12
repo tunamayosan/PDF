@@ -376,6 +376,26 @@
       border-left-color: #475569;
     }
 
+    .nikkei-end-footer {
+      margin-top: 2.2em;
+      padding-top: 1.2em;
+      border-top: 1px solid rgba(15, 23, 42, 0.12);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .theme-dark .nikkei-end-footer {
+      border-top-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .nikkei-end-label {
+      font-size: 0.8em;
+      color: #94a3b8;
+    }
+
     .reflow-visual-wrap {
       margin: 14px -6px;
       padding: 6px;
@@ -987,6 +1007,8 @@
       scrollPanX: 0,
       scrollPageW: 0,
       reflowFontSize: parseInt(storageGet("purepdf_reflowFont", "17"), 10) || 17,
+      nikkeiContinuousActive: false,
+      nikkeiCache: null,
       searchIndex: [],
       searchIndexDocName: "",
       searchIndexingPromise: null,
@@ -1467,12 +1489,75 @@
       return false;
     }
 
-    function buildNikkeiDigestBlocks(lines, offCanvasHeight, pageNum) {
-      // Exclude page footer lines (e.g. "14 / 33", "日経要約(...)｜2026年12月11日")
-      const contentLines = lines.filter((l) => {
+    async function extractTextLinesFromPage(page, pageNum, renderScale = 2.0) {
+      const viewport = page.getViewport({ scale: renderScale });
+      const textContent = await page.getTextContent();
+      const items = [];
+      for (const it of textContent.items) {
+        if (!it.str || !it.str.trim()) continue;
+        const pt = viewport.convertToViewportPoint(it.transform[4], it.transform[5]);
+        const h = Math.max(8, (it.height || Math.hypot(it.transform[2], it.transform[3]) || 10) * renderScale);
+        const w = Math.max(2, (it.width || 0) * renderScale);
+        items.push({
+          str: it.str,
+          x: pt[0],
+          y: pt[1],
+          top: pt[1] - h * 0.85,
+          bottom: pt[1] + h * 0.2,
+          w,
+          h,
+          fontName: it.fontName || ""
+        });
+      }
+
+      items.sort((a, b) => a.y - b.y || a.x - b.x);
+      const lines = [];
+      for (const it of items) {
+        const last = lines[lines.length - 1];
+        if (last && Math.abs(it.y - last.y) <= Math.max(6, it.h * 0.5)) {
+          last.items.push(it);
+          last.top = Math.min(last.top, it.top);
+          last.bottom = Math.max(last.bottom, it.bottom);
+          last.h = Math.max(last.h, it.h);
+        } else {
+          lines.push({
+            pageNum,
+            y: it.y,
+            top: it.top,
+            bottom: it.bottom,
+            h: it.h,
+            items: [it]
+          });
+        }
+      }
+
+      lines.forEach((line) => {
+        line.items.sort((a, b) => a.x - b.x);
+        let rawText = "";
+        let prevEnd = null;
+        for (let idx = 0; idx < line.items.length; idx++) {
+          const it = line.items[idx];
+          if (prevEnd !== null) {
+            const gap = it.x - prevEnd;
+            if (gap >= line.h * 0.52) {
+              rawText += "　";
+            } else if (gap > line.h * 0.18 && !rawText.endsWith(" ") && !rawText.endsWith("　")) {
+              rawText += " ";
+            }
+          }
+          rawText += it.str;
+          prevEnd = it.x + it.w;
+        }
+        line.rawText = rawText.trim();
+        line.text = stripBracketNotes(line.rawText);
+        line.left = line.items[0].x;
+        line.right = line.items[line.items.length - 1].x + line.items[line.items.length - 1].w;
+      });
+
+      const filtered = lines.filter((l) => {
         if (!l.text) return false;
         const n = l.text.normalize("NFKC").trim();
-        if (l.top > offCanvasHeight * 0.90) {
+        if (l.top > viewport.height * 0.90) {
           if (/^\d+\s*\/\s*\d+/.test(n) || /日経要約/.test(n) || /｜\s*\d{4}年/.test(n)) {
             return false;
           }
@@ -1480,14 +1565,20 @@
         return true;
       });
 
+      return { lines: filtered, viewportHeight: viewport.height };
+    }
+
+    function buildNikkeiDigestBlocks(allLines) {
+      const contentLines = allLines.filter((l) => l && l.text);
       if (!contentLines.length) return [];
 
-      // Compute median body line height & gap
+      // Compute median body line height & same-page vertical gap
       const heights = contentLines.map((l) => l.h).sort((a, b) => a - b);
       const bodyH = heights[Math.floor(heights.length / 2)] || 20;
 
       const gaps = [];
       for (let i = 1; i < contentLines.length; i++) {
+        if (contentLines[i].pageNum !== contentLines[i - 1].pageNum) continue;
         const g = contentLines[i].top - contentLines[i - 1].bottom;
         if (g > 0 && g < bodyH * 2.5) gaps.push(g);
       }
@@ -1511,13 +1602,15 @@
       const blocks = [];
       let currentPara = null;
       let summaryLines = [];
+      let summaryPage = 1;
       let tocItems = [];
+      let tocPage = 1;
       let inShinseihin = false;
       let hasArticleOrSectionAbove = false;
 
       function flushPara() {
         if (currentPara && currentPara.text.trim()) {
-          blocks.push({ type: "para", text: currentPara.text.trim() });
+          blocks.push({ type: "para", text: currentPara.text.trim(), pageNum: currentPara.pageNum });
           hasArticleOrSectionAbove = true;
         }
         currentPara = null;
@@ -1525,7 +1618,7 @@
 
       function flushSummary() {
         if (summaryLines.length) {
-          blocks.push({ type: "nikkei-summary", lines: summaryLines.slice() });
+          blocks.push({ type: "nikkei-summary", lines: summaryLines.slice(), pageNum: summaryPage });
           summaryLines = [];
           hasArticleOrSectionAbove = true;
         }
@@ -1533,7 +1626,7 @@
 
       function flushToc() {
         if (tocItems.length) {
-          blocks.push({ type: "nikkei-toc", items: tocItems.slice() });
+          blocks.push({ type: "nikkei-toc", items: tocItems.slice(), pageNum: tocPage });
           tocItems = [];
           hasArticleOrSectionAbove = true;
         }
@@ -1541,21 +1634,24 @@
 
       for (let i = 0; i < contentLines.length; i++) {
         const l = contentLines[i];
+        const pg = l.pageNum || 1;
         const disp = normalizePdfRadicals(l.text);
         const norm = disp.normalize("NFKC").trim();
         const prevLine = i > 0 ? contentLines[i - 1] : null;
-        const vGap = prevLine ? (l.top - prevLine.bottom) : 999;
+        const samePageAsPrev = !!(prevLine && prevLine.pageNum === l.pageNum);
+        const vGap = samePageAsPrev ? (l.top - prevLine.bottom) : 999;
 
         // 1. Cover main title
-        if (pageNum === 1 && i === 0 && (/^日経新聞\s*要約/.test(norm) || l.h >= bodyH * 1.35)) {
+        if (pg === 1 && i === 0 && (/^日経新聞\s*要約/.test(norm) || l.h >= bodyH * 1.35)) {
           flushPara(); flushSummary(); flushToc();
-          blocks.push({ type: "heading", text: disp, isMain: true, scale: 1.26 });
+          blocks.push({ type: "heading", text: disp, isMain: true, scale: 1.26, pageNum: pg });
           continue;
         }
 
         // 2. Cover summary lines
-        if (pageNum === 1 && summaryRe.test(norm)) {
+        if (pg === 1 && summaryRe.test(norm)) {
           flushPara(); flushToc();
+          if (!summaryLines.length) summaryPage = pg;
           summaryLines.push(disp);
           continue;
         } else if (summaryLines.length) {
@@ -1564,8 +1660,9 @@
 
         // 3. Cover TOC lines
         const tocMatch = norm.match(tocRe);
-        if (pageNum === 1 && tocMatch) {
+        if (pg === 1 && tocMatch) {
           flushPara(); flushSummary();
+          if (!tocItems.length) tocPage = pg;
           const dispToc = disp.replace(/\s+p\.\d+\s*$/i, "").trim();
           tocItems.push({ label: dispToc, page: parseInt(tocMatch[2], 10) });
           continue;
@@ -1575,16 +1672,16 @@
 
         // 4. Section heading (朝刊 / 日経MJ / 地方経済面 / 夕刊 / 新製品)
         const secMatch = norm.match(sectionRe);
-        if (secMatch && (l.h >= bodyH * 1.12 || vGap > bodyH * 0.6)) {
+        if (secMatch && (l.h >= bodyH * 1.12 || !samePageAsPrev || vGap > bodyH * 0.6)) {
           flushPara(); flushSummary(); flushToc();
           const secLabel = secMatch[1];
           inShinseihin = (secLabel === "新製品");
-          blocks.push({ type: "nikkei-section", text: secLabel });
+          blocks.push({ type: "nikkei-section", text: secLabel, pageNum: pg });
           hasArticleOrSectionAbove = false;
           continue;
         }
 
-        // 5. Starred article title (★★★ / ★★☆ / ★☆☆)
+        // 5. Starred article title (★★★ / ★★☆ / ★☆☆) - merges wrapped lines even across page break
         const starMatch = norm.match(starRe);
         if (starMatch) {
           flushPara(); flushSummary(); flushToc();
@@ -1592,7 +1689,6 @@
           const stars = starMatch[1];
           let titleText = disp.replace(/^[★☆]{3}[\s　]*/, "").trim();
 
-          // If stars were alone on a line, pull next line as title
           if (!titleText && i + 1 < contentLines.length) {
             const nxt = contentLines[i + 1];
             const nxtDisp = normalizePdfRadicals(nxt.text);
@@ -1603,18 +1699,19 @@
             }
           }
 
-          // Merge wrapped 2nd line of article title if present
           while (i + 1 < contentLines.length) {
+            const curr = contentLines[i];
             const nxt = contentLines[i + 1];
             const nxtDisp = normalizePdfRadicals(nxt.text);
             const nxtNorm = nxtDisp.normalize("NFKC").trim();
-            const nxtGap = nxt.top - contentLines[i].bottom;
+            const crossPage = nxt.pageNum !== curr.pageNum;
+            const nxtGap = crossPage ? 0 : (nxt.top - curr.bottom);
             if (
               !origRe.test(nxtNorm) &&
               !starRe.test(nxtNorm) &&
               !sectionRe.test(nxtNorm) &&
               nxt.h >= bodyH * 1.07 &&
-              nxtGap < bodyH * 0.85
+              (crossPage || nxtGap < bodyH * 0.85)
             ) {
               titleText += nxtDisp;
               i++;
@@ -1627,25 +1724,28 @@
             type: "nikkei-article-head",
             stars,
             title: titleText,
-            isFirst: !hasArticleOrSectionAbove
+            isFirst: !hasArticleOrSectionAbove,
+            pageNum: pg
           });
           hasArticleOrSectionAbove = true;
           continue;
         }
 
-        // 6. Original headline ("原文見出し：...") including wrapped 2nd/3rd lines
+        // 6. Original headline ("原文見出し：...") - merges wrapped lines even across page break!
         if (origRe.test(norm)) {
           flushPara(); flushSummary(); flushToc();
           let origText = disp;
           const origH = l.h;
 
           while (i + 1 < contentLines.length) {
+            const curr = contentLines[i];
             const nxt = contentLines[i + 1];
             const nxtDisp = normalizePdfRadicals(nxt.text);
             const nxtNorm = nxtDisp.normalize("NFKC").trim();
-            const nxtGap = nxt.top - contentLines[i].bottom;
+            const crossPage = nxt.pageNum !== curr.pageNum;
+            const nxtGap = crossPage ? 0 : (nxt.top - curr.bottom);
             const sameSmallFont = nxt.h <= origH + 0.6 && nxt.h < bodyH - 0.2;
-            const tightGap = nxtGap < origH * 0.82;
+            const tightGap = crossPage || nxtGap < origH * 0.82;
             if (
               !starRe.test(nxtNorm) &&
               !origRe.test(nxtNorm) &&
@@ -1660,7 +1760,7 @@
             }
           }
 
-          blocks.push({ type: "nikkei-orig", text: origText });
+          blocks.push({ type: "nikkei-orig", text: origText, pageNum: pg });
           hasArticleOrSectionAbove = true;
           continue;
         }
@@ -1671,29 +1771,41 @@
           l.h >= bodyH * 1.03 &&
           !/[。！？）)]$/.test(norm) &&
           norm.length <= 48 &&
-          (vGap > Math.max(medianGap * 1.35, bodyH * 0.45) || !hasArticleOrSectionAbove)
+          (!samePageAsPrev || vGap > Math.max(medianGap * 1.35, bodyH * 0.45) || !hasArticleOrSectionAbove)
         ) {
           flushPara();
           blocks.push({
             type: "nikkei-article-head",
             stars: "",
             title: disp,
-            isFirst: !hasArticleOrSectionAbove
+            isFirst: !hasArticleOrSectionAbove,
+            pageNum: pg
           });
           hasArticleOrSectionAbove = true;
           continue;
         }
 
-        // 8. Body paragraph (preserve paragraph breaks; never split on full-width spaces)
-        const bigVerticalGap = prevLine ? (vGap > Math.max(medianGap * 1.5, bodyH * 0.48)) : false;
+        // 8. Body paragraph (joins broken sentences seamlessly across page breaks!)
         const prevNorm = prevLine ? normalizePdfRadicals(prevLine.text).normalize("NFKC").trim() : "";
         const prevWasBody = prevLine && !starRe.test(prevNorm) && !origRe.test(prevNorm) && !sectionRe.test(prevNorm);
         const prevEndedSentence = prevWasBody && /[。！？）)]$/.test(prevNorm);
-        const prevEndedShort = prevEndedSentence && (prevLine.right - minX) < bodyW * 0.88;
 
-        if (!currentPara || bigVerticalGap || prevEndedShort) {
+        let startNewPara = false;
+        if (!currentPara) {
+          startNewPara = true;
+        } else if (samePageAsPrev) {
+          const bigVerticalGap = vGap > Math.max(medianGap * 1.5, bodyH * 0.48);
+          const prevEndedShort = prevEndedSentence && (prevLine.right - minX) < bodyW * 0.88;
+          if (bigVerticalGap || prevEndedShort) startNewPara = true;
+        } else {
+          // Cross-page boundary: if previous line ended with sentence punctuation, start new paragraph;
+          // otherwise join mid-sentence continuation seamlessly!
+          if (prevEndedSentence) startNewPara = true;
+        }
+
+        if (startNewPara) {
           flushPara();
-          currentPara = { text: disp };
+          currentPara = { text: disp, pageNum: pg };
         } else {
           currentPara.text += disp;
         }
@@ -1703,6 +1815,191 @@
       flushSummary();
       flushToc();
       return blocks;
+    }
+
+    function scrollToNikkeiPage(pageNum, { smooth = false, preferHighlight = false } = {}) {
+      const article = reflowStage.querySelector(".reflow-article");
+      if (!article) return;
+
+      if (preferHighlight && state.searchQuery) {
+        const pageEls = article.querySelectorAll(`[data-page="${pageNum}"]`);
+        for (const el of pageEls) {
+          const mark = el.querySelector("mark.search-hl");
+          if (mark) {
+            mark.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+            return;
+          }
+        }
+        const anyMark = article.querySelector("mark.search-hl");
+        if (anyMark) {
+          anyMark.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "center" });
+          return;
+        }
+      }
+
+      let targetEl = article.querySelector(`[data-page="${pageNum}"]`);
+      if (!targetEl) {
+        const all = Array.from(article.querySelectorAll("[data-page]"));
+        targetEl = all.find((el) => parseInt(el.dataset.page, 10) >= pageNum) || all[all.length - 1];
+      }
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: "start" });
+      } else {
+        readerViewport.scrollTop = 0;
+      }
+    }
+
+    async function renderNikkeiContinuous(targetPageNum, { scrollToHighlight = false, smooth = false } = {}) {
+      if (!state.pdfDoc) return;
+      const safePage = Math.max(1, Math.min(state.totalPages, targetPageNum));
+      state.currentPage = safePage;
+      state.nikkeiContinuousActive = true;
+      persistCurrentPage(safePage);
+      updateControlsUI();
+
+      let blocks = null;
+      if (
+        state.nikkeiCache &&
+        state.nikkeiCache.docName === state.docName &&
+        state.nikkeiCache.totalPages === state.totalPages
+      ) {
+        blocks = state.nikkeiCache.blocks;
+      } else {
+        reflowStage.innerHTML = `<div class="max-w-md mx-auto py-12 text-center text-xs text-slate-400">全${state.totalPages}ページを連続表示用に最適化中...</div>`;
+        const allLines = [];
+        for (let p = 1; p <= state.totalPages; p++) {
+          const page = await state.pdfDoc.getPage(p);
+          const { lines } = await extractTextLinesFromPage(page, p, 2.0);
+          for (const l of lines) allLines.push(l);
+          if (p % 8 === 0) {
+            await new Promise((r) => setTimeout(r, 0));
+          }
+        }
+        blocks = buildNikkeiDigestBlocks(allLines);
+        state.nikkeiCache = {
+          docName: state.docName,
+          totalPages: state.totalPages,
+          blocks
+        };
+      }
+
+      const article = document.createElement("article");
+      article.className = "reflow-article";
+      article.style.fontSize = `${state.reflowFontSize}px`;
+
+      for (const blk of blocks) {
+        let el = null;
+        if (blk.type === "nikkei-summary") {
+          const box = document.createElement("div");
+          box.className = "nikkei-summary-box";
+          for (const lineTxt of blk.lines) {
+            const span = document.createElement("span");
+            span.className = "nikkei-summary-line";
+            appendHighlightedText(span, lineTxt, state.searchQuery);
+            box.appendChild(span);
+          }
+          el = box;
+        } else if (blk.type === "nikkei-toc") {
+          const list = document.createElement("div");
+          list.className = "nikkei-toc-list";
+          for (const item of blk.items) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "nikkei-toc-btn";
+            const lbl = document.createElement("span");
+            appendHighlightedText(lbl, item.label, state.searchQuery);
+            const pgSpan = document.createElement("span");
+            pgSpan.className = "nikkei-toc-page";
+            pgSpan.textContent = `p.${item.page}`;
+            btn.appendChild(lbl);
+            btn.appendChild(pgSpan);
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              goToPage(item.page);
+            });
+            list.appendChild(btn);
+          }
+          el = list;
+        } else if (blk.type === "nikkei-section") {
+          const h2 = document.createElement("h2");
+          h2.className = "nikkei-section";
+          appendHighlightedText(h2, blk.text, state.searchQuery);
+          el = h2;
+        } else if (blk.type === "nikkei-article-head") {
+          const head = document.createElement("h3");
+          head.className = blk.isFirst ? "nikkei-article-head is-first" : "nikkei-article-head";
+          if (blk.stars) {
+            const starCount = (blk.stars.match(/★/g) || []).length;
+            const badge = document.createElement("span");
+            badge.className = `nikkei-stars stars-${Math.max(1, Math.min(3, starCount))}`;
+            badge.textContent = blk.stars;
+            head.appendChild(badge);
+          }
+          const titleSpan = document.createElement("span");
+          titleSpan.className = "nikkei-title-text";
+          appendHighlightedText(titleSpan, blk.title, state.searchQuery);
+          head.appendChild(titleSpan);
+          el = head;
+        } else if (blk.type === "nikkei-orig") {
+          const orig = document.createElement("div");
+          orig.className = "nikkei-orig";
+          appendHighlightedText(orig, blk.text, state.searchQuery);
+          el = orig;
+        } else if (blk.type === "heading") {
+          const h3 = document.createElement("h3");
+          h3.className = blk.isMain ? "reflow-heading title-main" : "reflow-heading";
+          h3.style.fontSize = `${Math.round(state.reflowFontSize * (blk.scale || 1.15))}px`;
+          appendHighlightedText(h3, blk.text, state.searchQuery);
+          el = h3;
+        } else if (blk.type === "para") {
+          const p = document.createElement("p");
+          p.className = "reflow-paragraph";
+          const sentences = splitJapaneseSentences(blk.text);
+          sentences.forEach((sent) => {
+            const span = document.createElement("span");
+            span.className = "reflow-sentence";
+            appendHighlightedText(span, sent, state.searchQuery);
+            p.appendChild(span);
+          });
+          el = p;
+        }
+        if (el) {
+          if (blk.pageNum) el.dataset.page = String(blk.pageNum);
+          article.appendChild(el);
+        }
+      }
+
+      const endFoot = document.createElement("div");
+      endFoot.className = "nikkei-end-footer";
+      const endLbl = document.createElement("div");
+      endLbl.className = "nikkei-end-label";
+      endLbl.textContent = `全${state.totalPages}ページを最後まで表示しました`;
+      const topBtn = document.createElement("button");
+      topBtn.type = "button";
+      topBtn.className = "reflow-nav-btn";
+      topBtn.style.maxWidth = "200px";
+      topBtn.textContent = "↑ 先頭へ戻る";
+      topBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        readerViewport.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      endFoot.appendChild(endLbl);
+      endFoot.appendChild(topBtn);
+      article.appendChild(endFoot);
+
+      reflowStage.innerHTML = "";
+      reflowStage.appendChild(article);
+
+      requestAnimationFrame(() => {
+        if (scrollToHighlight && state.searchQuery) {
+          scrollToNikkeiPage(safePage, { smooth, preferHighlight: true });
+        } else if (safePage > 1) {
+          scrollToNikkeiPage(safePage, { smooth: false });
+        } else {
+          readerViewport.scrollTop = 0;
+          readerViewport.scrollLeft = 0;
+        }
+      });
     }
 
     function buildNormalizedMap(str) {
@@ -1776,6 +2073,30 @@
     async function renderReflowPage(pageNum) {
       if (!state.pdfDoc) return;
       const safePage = Math.max(1, Math.min(state.totalPages, pageNum));
+
+      // Fast check for Nikkei Digest PDF -> seamless continuous scroll mode (v5)
+      let isNikkeiDoc =
+        (state.nikkeiCache && state.nikkeiCache.docName === state.docName && state.nikkeiCache.totalPages === state.totalPages) ||
+        /日経|朝刊|夕刊|要約/.test((state.docName || "").normalize("NFKC"));
+
+      if (!isNikkeiDoc) {
+        try {
+          const checkPage = await state.pdfDoc.getPage(safePage);
+          const { lines: checkLines } = await extractTextLinesFromPage(checkPage, safePage, 2.0);
+          isNikkeiDoc = detectNikkeiDigest(checkLines, state.docName);
+        } catch (_) {}
+      }
+
+      if (isNikkeiDoc) {
+        try {
+          await renderNikkeiContinuous(safePage, { scrollToHighlight: !!state.searchQuery });
+          return;
+        } catch (err) {
+          console.error("Nikkei continuous render error:", err);
+        }
+      }
+
+      state.nikkeiContinuousActive = false;
       state.currentPage = safePage;
       persistCurrentPage(safePage);
       updateControlsUI();
@@ -1896,11 +2217,11 @@
           line.isVisual = isTableLike;
         });
 
-        const isNikkeiDigest = detectNikkeiDigest(lines, state.docName);
+        const isNikkeiDigest = false;
         let blocks = [];
 
         if (isNikkeiDigest) {
-          blocks = buildNikkeiDigestBlocks(lines, offCanvas.height, safePage);
+          blocks = buildNikkeiDigestBlocks(lines);
         } else {
         // Mark isolated short lines sandwiched inside visual regions
         for (let i = 1; i < lines.length - 1; i++) {
@@ -2279,6 +2600,8 @@
         const pdf = await loadingTask.promise;
         state.pdfDoc = pdf;
         state.docName = fileName;
+        state.nikkeiCache = null;
+        state.nikkeiContinuousActive = false;
         state.totalPages = pdf.numPages;
         state.searchIndex = [];
         state.searchIndexDocName = "";
@@ -2401,7 +2724,14 @@
       if (state.viewMode === "swipe") {
         if (target !== state.currentPage) renderSinglePage(target);
       } else if (state.viewMode === "reflow") {
-        if (target !== state.currentPage) renderReflowPage(target);
+        if (state.nikkeiContinuousActive && reflowStage.querySelector(".reflow-article")) {
+          state.currentPage = target;
+          persistCurrentPage(target);
+          updateControlsUI();
+          scrollToNikkeiPage(target, { smooth: true, preferHighlight: !!state.searchQuery });
+        } else if (target !== state.currentPage) {
+          renderReflowPage(target);
+        }
       } else {
         state.currentPage = target;
         persistCurrentPage(target);
@@ -2827,6 +3157,32 @@
     let reflowSwiped = false;
     let reflowTouchOnScrollableTable = false;
 
+    let nikkeiScrollTimer = null;
+    readerViewport.addEventListener("scroll", () => {
+      if (state.viewMode !== "reflow" || !state.nikkeiContinuousActive || !state.pdfDoc) return;
+      clearTimeout(nikkeiScrollTimer);
+      nikkeiScrollTimer = setTimeout(() => {
+        const article = reflowStage.querySelector(".reflow-article");
+        if (!article) return;
+        const els = article.querySelectorAll("[data-page]");
+        let currentPg = state.currentPage;
+        for (const el of els) {
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= 120) {
+            const p = parseInt(el.dataset.page, 10);
+            if (!isNaN(p)) currentPg = p;
+          } else {
+            break;
+          }
+        }
+        if (currentPg !== state.currentPage) {
+          state.currentPage = currentPg;
+          persistCurrentPage(currentPg);
+          updateControlsUI();
+        }
+      }, 150);
+    }, { passive: true });
+
     reflowStage.addEventListener("touchstart", (e) => {
       if (e.touches.length === 1) {
         reflowTouchX = e.touches[0].clientX;
@@ -2839,7 +3195,7 @@
     }, { passive: true });
 
     reflowStage.addEventListener("touchend", (e) => {
-      if (!state.pdfDoc || e.changedTouches.length !== 1 || reflowTouchOnScrollableTable) return;
+      if (!state.pdfDoc || state.nikkeiContinuousActive || e.changedTouches.length !== 1 || reflowTouchOnScrollableTable) return;
       const dx = e.changedTouches[0].clientX - reflowTouchX;
       const dy = e.changedTouches[0].clientY - reflowTouchY;
       const dt = Date.now() - reflowTouchTime;
@@ -2861,6 +3217,10 @@
       if (e.target.closest("a") || e.target.closest(".reflow-visual-wrap") || e.target.closest("button")) return;
       if (state.hudVisible) {
         setHudVisible(false);
+        return;
+      }
+      if (state.nikkeiContinuousActive) {
+        setHudVisible(true);
         return;
       }
       const vw = window.innerWidth;
@@ -3111,7 +3471,9 @@
           searchModal.classList.add("hidden");
           setHudVisible(false);
           updateControlsUI();
-          if (state.viewMode === "reflow" && hit.page === state.currentPage) {
+          if (state.viewMode === "reflow" && state.nikkeiContinuousActive) {
+            renderNikkeiContinuous(hit.page, { scrollToHighlight: true, smooth: true });
+          } else if (state.viewMode === "reflow" && hit.page === state.currentPage) {
             renderReflowPage(hit.page);
           } else {
             goToPage(hit.page);
