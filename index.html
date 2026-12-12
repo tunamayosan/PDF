@@ -194,6 +194,188 @@
       color: #94a3b8;
     }
 
+    /* Nikkei Digest Reflow Styles (v4) */
+    .nikkei-summary-box {
+      background: #f8fafc;
+      border-left: 3px solid #1e3a5f;
+      border-radius: 0 8px 8px 0;
+      padding: 10px 12px;
+      margin: 0.6em 0 1em 0;
+      font-size: 0.84em;
+      line-height: 1.65;
+      color: #334155;
+    }
+
+    .theme-dark .nikkei-summary-box {
+      background: #1e293b;
+      border-left-color: #60a5fa;
+      color: #cbd5e1;
+    }
+
+    .nikkei-summary-line {
+      display: block;
+      margin-bottom: 0.2em;
+    }
+
+    .nikkei-summary-line:last-child {
+      margin-bottom: 0;
+    }
+
+    .nikkei-toc-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 0.8em 0 1.2em 0;
+    }
+
+    .nikkei-toc-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      width: 100%;
+      text-align: left;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: #f8fafc;
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      color: #0f172a;
+      font-size: 0.88em;
+      font-weight: 600;
+      line-height: 1.4;
+      cursor: pointer;
+    }
+
+    .nikkei-toc-btn:active {
+      background: #e2e8f0;
+    }
+
+    .theme-dark .nikkei-toc-btn {
+      background: #1e293b;
+      border-color: rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
+    }
+
+    .theme-dark .nikkei-toc-btn:active {
+      background: #334155;
+    }
+
+    .nikkei-toc-page {
+      flex-shrink: 0;
+      font-size: 0.86em;
+      font-weight: 600;
+      color: #64748b;
+    }
+
+    .theme-dark .nikkei-toc-page {
+      color: #94a3b8;
+    }
+
+    .nikkei-section {
+      font-weight: 700;
+      font-size: 1.2em;
+      line-height: 1.35;
+      color: #1e3a5f;
+      margin-top: 1.4em;
+      margin-bottom: 0.85em;
+      padding-bottom: 0.35em;
+      border-bottom: 2px solid #1e3a5f;
+    }
+
+    .nikkei-section:first-child {
+      margin-top: 0;
+    }
+
+    .theme-dark .nikkei-section {
+      color: #93c5fd;
+      border-bottom-color: #60a5fa;
+    }
+
+    .nikkei-article-head {
+      margin-top: 1.45em;
+      padding-top: 1.15em;
+      border-top: 1px solid rgba(15, 23, 42, 0.12);
+      margin-bottom: 0.45em;
+      line-height: 1.48;
+    }
+
+    .nikkei-article-head.is-first {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+
+    .theme-dark .nikkei-article-head {
+      border-top-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .nikkei-stars {
+      display: inline-block;
+      vertical-align: 0.08em;
+      margin-right: 0.45em;
+      padding: 0.08em 0.46em;
+      border-radius: 5px;
+      font-size: 0.76em;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      line-height: 1.35;
+    }
+
+    .nikkei-stars.stars-3 {
+      background: #fef3c7;
+      color: #b45309;
+    }
+
+    .nikkei-stars.stars-2 {
+      background: #e0f2fe;
+      color: #0369a1;
+    }
+
+    .nikkei-stars.stars-1 {
+      background: #f1f5f9;
+      color: #475569;
+    }
+
+    .theme-dark .nikkei-stars.stars-3 {
+      background: #78350f;
+      color: #fde68a;
+    }
+
+    .theme-dark .nikkei-stars.stars-2 {
+      background: #0c4a6e;
+      color: #7dd3fc;
+    }
+
+    .theme-dark .nikkei-stars.stars-1 {
+      background: #334155;
+      color: #cbd5e1;
+    }
+
+    .nikkei-title-text {
+      font-weight: 700;
+      font-size: 1.06em;
+      color: #0f172a;
+    }
+
+    .theme-dark .nikkei-title-text {
+      color: #f8fafc;
+    }
+
+    .nikkei-orig {
+      font-size: 0.82em;
+      color: #64748b;
+      line-height: 1.55;
+      margin-top: 0.2em;
+      margin-bottom: 0.72em;
+      padding-left: 9px;
+      border-left: 2px solid #cbd5e1;
+    }
+
+    .theme-dark .nikkei-orig {
+      color: #94a3b8;
+      border-left-color: #475569;
+    }
+
     .reflow-visual-wrap {
       margin: 14px -6px;
       padding: 6px;
@@ -1251,6 +1433,278 @@
       return out.length ? out : [text];
     }
 
+    function normalizePdfRadicals(str) {
+      if (!str) return "";
+      let out = "";
+      for (const ch of str) {
+        const cp = ch.codePointAt(0);
+        if (
+          (cp >= 0x2e80 && cp <= 0x2fdf) ||
+          (cp >= 0xf900 && cp <= 0xfaff) ||
+          cp === 0x2027 ||
+          cp === 0x2215
+        ) {
+          out += ch === "\u2027" ? "・" : (ch === "\u2215" ? "／" : ch.normalize("NFKC"));
+        } else {
+          out += ch;
+        }
+      }
+      return out;
+    }
+
+    function detectNikkeiDigest(lines, docName) {
+      if (/日経|朝刊|夕刊|要約/.test((docName || "").normalize("NFKC"))) {
+        return true;
+      }
+      let hits = 0;
+      for (const l of lines) {
+        const n = (l.text || "").normalize("NFKC").trim();
+        if (/^[★☆]{3}(?:\s+|$)/.test(n)) hits += 2;
+        else if (/^原文見出し[:：]/.test(n)) hits += 2;
+        else if (/日経新聞\s*要約|日経要約/.test(n)) hits += 2;
+        if (hits >= 2) return true;
+      }
+      return false;
+    }
+
+    function buildNikkeiDigestBlocks(lines, offCanvasHeight, pageNum) {
+      // Exclude page footer lines (e.g. "14 / 33", "日経要約(...)｜2026年12月11日")
+      const contentLines = lines.filter((l) => {
+        if (!l.text) return false;
+        const n = l.text.normalize("NFKC").trim();
+        if (l.top > offCanvasHeight * 0.90) {
+          if (/^\d+\s*\/\s*\d+/.test(n) || /日経要約/.test(n) || /｜\s*\d{4}年/.test(n)) {
+            return false;
+          }
+        }
+        return true;
+      });
+
+      if (!contentLines.length) return [];
+
+      // Compute median body line height & gap
+      const heights = contentLines.map((l) => l.h).sort((a, b) => a - b);
+      const bodyH = heights[Math.floor(heights.length / 2)] || 20;
+
+      const gaps = [];
+      for (let i = 1; i < contentLines.length; i++) {
+        const g = contentLines[i].top - contentLines[i - 1].bottom;
+        if (g > 0 && g < bodyH * 2.5) gaps.push(g);
+      }
+      gaps.sort((a, b) => a - b);
+      const medianGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : bodyH * 0.35;
+
+      let minX = Infinity;
+      let maxX = 0;
+      for (const l of contentLines) {
+        if (l.left < minX) minX = l.left;
+        if (l.right > maxX) maxX = l.right;
+      }
+      const bodyW = Math.max(200, maxX - minX);
+
+      const sectionRe = /^(?:[^\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9]*\s*)?(朝刊|日経MJ|地方経済面|夕刊|新製品)$/u;
+      const starRe = /^([★☆]{3})\s*(.*)$/;
+      const origRe = /^原文見出し[:：]\s*(.*)$/;
+      const summaryRe = /^(対象日[:：]|(朝刊|日経MJ|地方経済面|夕刊)[:：]\s*認識)/;
+      const tocRe = /^(\d+[\.．]\s*.+?)\s+p\.(\d+)$/i;
+
+      const blocks = [];
+      let currentPara = null;
+      let summaryLines = [];
+      let tocItems = [];
+      let inShinseihin = false;
+      let hasArticleOrSectionAbove = false;
+
+      function flushPara() {
+        if (currentPara && currentPara.text.trim()) {
+          blocks.push({ type: "para", text: currentPara.text.trim() });
+          hasArticleOrSectionAbove = true;
+        }
+        currentPara = null;
+      }
+
+      function flushSummary() {
+        if (summaryLines.length) {
+          blocks.push({ type: "nikkei-summary", lines: summaryLines.slice() });
+          summaryLines = [];
+          hasArticleOrSectionAbove = true;
+        }
+      }
+
+      function flushToc() {
+        if (tocItems.length) {
+          blocks.push({ type: "nikkei-toc", items: tocItems.slice() });
+          tocItems = [];
+          hasArticleOrSectionAbove = true;
+        }
+      }
+
+      for (let i = 0; i < contentLines.length; i++) {
+        const l = contentLines[i];
+        const disp = normalizePdfRadicals(l.text);
+        const norm = disp.normalize("NFKC").trim();
+        const prevLine = i > 0 ? contentLines[i - 1] : null;
+        const vGap = prevLine ? (l.top - prevLine.bottom) : 999;
+
+        // 1. Cover main title
+        if (pageNum === 1 && i === 0 && (/^日経新聞\s*要約/.test(norm) || l.h >= bodyH * 1.35)) {
+          flushPara(); flushSummary(); flushToc();
+          blocks.push({ type: "heading", text: disp, isMain: true, scale: 1.26 });
+          continue;
+        }
+
+        // 2. Cover summary lines
+        if (pageNum === 1 && summaryRe.test(norm)) {
+          flushPara(); flushToc();
+          summaryLines.push(disp);
+          continue;
+        } else if (summaryLines.length) {
+          flushSummary();
+        }
+
+        // 3. Cover TOC lines
+        const tocMatch = norm.match(tocRe);
+        if (pageNum === 1 && tocMatch) {
+          flushPara(); flushSummary();
+          const dispToc = disp.replace(/\s+p\.\d+\s*$/i, "").trim();
+          tocItems.push({ label: dispToc, page: parseInt(tocMatch[2], 10) });
+          continue;
+        } else if (tocItems.length) {
+          flushToc();
+        }
+
+        // 4. Section heading (朝刊 / 日経MJ / 地方経済面 / 夕刊 / 新製品)
+        const secMatch = norm.match(sectionRe);
+        if (secMatch && (l.h >= bodyH * 1.12 || vGap > bodyH * 0.6)) {
+          flushPara(); flushSummary(); flushToc();
+          const secLabel = secMatch[1];
+          inShinseihin = (secLabel === "新製品");
+          blocks.push({ type: "nikkei-section", text: secLabel });
+          hasArticleOrSectionAbove = false;
+          continue;
+        }
+
+        // 5. Starred article title (★★★ / ★★☆ / ★☆☆)
+        const starMatch = norm.match(starRe);
+        if (starMatch) {
+          flushPara(); flushSummary(); flushToc();
+          inShinseihin = false;
+          const stars = starMatch[1];
+          let titleText = disp.replace(/^[★☆]{3}[\s　]*/, "").trim();
+
+          // If stars were alone on a line, pull next line as title
+          if (!titleText && i + 1 < contentLines.length) {
+            const nxt = contentLines[i + 1];
+            const nxtDisp = normalizePdfRadicals(nxt.text);
+            const nxtNorm = nxtDisp.normalize("NFKC").trim();
+            if (!origRe.test(nxtNorm) && !starRe.test(nxtNorm) && !sectionRe.test(nxtNorm)) {
+              titleText = nxtDisp;
+              i++;
+            }
+          }
+
+          // Merge wrapped 2nd line of article title if present
+          while (i + 1 < contentLines.length) {
+            const nxt = contentLines[i + 1];
+            const nxtDisp = normalizePdfRadicals(nxt.text);
+            const nxtNorm = nxtDisp.normalize("NFKC").trim();
+            const nxtGap = nxt.top - contentLines[i].bottom;
+            if (
+              !origRe.test(nxtNorm) &&
+              !starRe.test(nxtNorm) &&
+              !sectionRe.test(nxtNorm) &&
+              nxt.h >= bodyH * 1.07 &&
+              nxtGap < bodyH * 0.85
+            ) {
+              titleText += nxtDisp;
+              i++;
+            } else {
+              break;
+            }
+          }
+
+          blocks.push({
+            type: "nikkei-article-head",
+            stars,
+            title: titleText,
+            isFirst: !hasArticleOrSectionAbove
+          });
+          hasArticleOrSectionAbove = true;
+          continue;
+        }
+
+        // 6. Original headline ("原文見出し：...") including wrapped 2nd/3rd lines
+        if (origRe.test(norm)) {
+          flushPara(); flushSummary(); flushToc();
+          let origText = disp;
+          const origH = l.h;
+
+          while (i + 1 < contentLines.length) {
+            const nxt = contentLines[i + 1];
+            const nxtDisp = normalizePdfRadicals(nxt.text);
+            const nxtNorm = nxtDisp.normalize("NFKC").trim();
+            const nxtGap = nxt.top - contentLines[i].bottom;
+            const sameSmallFont = nxt.h <= origH + 0.6 && nxt.h < bodyH - 0.2;
+            const tightGap = nxtGap < origH * 0.82;
+            if (
+              !starRe.test(nxtNorm) &&
+              !origRe.test(nxtNorm) &&
+              !sectionRe.test(nxtNorm) &&
+              sameSmallFont &&
+              tightGap
+            ) {
+              origText += nxtDisp;
+              i++;
+            } else {
+              break;
+            }
+          }
+
+          blocks.push({ type: "nikkei-orig", text: origText });
+          hasArticleOrSectionAbove = true;
+          continue;
+        }
+
+        // 7. New product ("新製品") unstarred article heading
+        if (
+          inShinseihin &&
+          l.h >= bodyH * 1.03 &&
+          !/[。！？）)]$/.test(norm) &&
+          norm.length <= 48 &&
+          (vGap > Math.max(medianGap * 1.35, bodyH * 0.45) || !hasArticleOrSectionAbove)
+        ) {
+          flushPara();
+          blocks.push({
+            type: "nikkei-article-head",
+            stars: "",
+            title: disp,
+            isFirst: !hasArticleOrSectionAbove
+          });
+          hasArticleOrSectionAbove = true;
+          continue;
+        }
+
+        // 8. Body paragraph (preserve paragraph breaks; never split on full-width spaces)
+        const bigVerticalGap = prevLine ? (vGap > Math.max(medianGap * 1.5, bodyH * 0.48)) : false;
+        const prevNorm = prevLine ? normalizePdfRadicals(prevLine.text).normalize("NFKC").trim() : "";
+        const prevWasBody = prevLine && !starRe.test(prevNorm) && !origRe.test(prevNorm) && !sectionRe.test(prevNorm);
+        const prevEndedSentence = prevWasBody && /[。！？）)]$/.test(prevNorm);
+        const prevEndedShort = prevEndedSentence && (prevLine.right - minX) < bodyW * 0.88;
+
+        if (!currentPara || bigVerticalGap || prevEndedShort) {
+          flushPara();
+          currentPara = { text: disp };
+        } else {
+          currentPara.text += disp;
+        }
+      }
+
+      flushPara();
+      flushSummary();
+      flushToc();
+      return blocks;
+    }
+
     function buildNormalizedMap(str) {
       let norm = "";
       const map = [];
@@ -1442,6 +1896,12 @@
           line.isVisual = isTableLike;
         });
 
+        const isNikkeiDigest = detectNikkeiDigest(lines, state.docName);
+        let blocks = [];
+
+        if (isNikkeiDigest) {
+          blocks = buildNikkeiDigestBlocks(lines, offCanvas.height, safePage);
+        } else {
         // Mark isolated short lines sandwiched inside visual regions
         for (let i = 1; i < lines.length - 1; i++) {
           if (!lines[i].isVisual && lines[i - 1].isVisual && lines[i + 1].isVisual && lines[i].rawText.length < 28) {
@@ -1527,7 +1987,6 @@
         gaps.sort((a, b) => a - b);
         const medianGap = gaps.length ? gaps[Math.floor(gaps.length / 2)] : medianH * 0.35;
 
-        const blocks = [];
         let vIdx = 0;
         let currentPara = null;
         const bodyWidthEst = Math.max(200, maxContentX - minContentX);
@@ -1611,6 +2070,7 @@
           blocks.push({ type: "visual", range: mergedVisuals[vIdx] });
           vIdx++;
         }
+        } // end else (!isNikkeiDigest)
 
         const article = document.createElement("article");
         article.className = "reflow-article";
@@ -1622,7 +2082,63 @@
         const actualLeft = cropRight > cropLeft + 100 ? cropLeft : 0;
 
         for (const blk of blocks) {
-          if (blk.type === "heading") {
+          if (blk.type === "nikkei-summary") {
+            const box = document.createElement("div");
+            box.className = "nikkei-summary-box";
+            for (const lineTxt of blk.lines) {
+              const span = document.createElement("span");
+              span.className = "nikkei-summary-line";
+              appendHighlightedText(span, lineTxt, state.searchQuery);
+              box.appendChild(span);
+            }
+            article.appendChild(box);
+          } else if (blk.type === "nikkei-toc") {
+            const list = document.createElement("div");
+            list.className = "nikkei-toc-list";
+            for (const item of blk.items) {
+              const btn = document.createElement("button");
+              btn.type = "button";
+              btn.className = "nikkei-toc-btn";
+              const lbl = document.createElement("span");
+              appendHighlightedText(lbl, item.label, state.searchQuery);
+              const pg = document.createElement("span");
+              pg.className = "nikkei-toc-page";
+              pg.textContent = `p.${item.page}`;
+              btn.appendChild(lbl);
+              btn.appendChild(pg);
+              btn.addEventListener("click", (e) => {
+                e.stopPropagation();
+                goToPage(item.page);
+              });
+              list.appendChild(btn);
+            }
+            article.appendChild(list);
+          } else if (blk.type === "nikkei-section") {
+            const h2 = document.createElement("h2");
+            h2.className = "nikkei-section";
+            appendHighlightedText(h2, blk.text, state.searchQuery);
+            article.appendChild(h2);
+          } else if (blk.type === "nikkei-article-head") {
+            const head = document.createElement("h3");
+            head.className = blk.isFirst ? "nikkei-article-head is-first" : "nikkei-article-head";
+            if (blk.stars) {
+              const starCount = (blk.stars.match(/★/g) || []).length;
+              const badge = document.createElement("span");
+              badge.className = `nikkei-stars stars-${Math.max(1, Math.min(3, starCount))}`;
+              badge.textContent = blk.stars;
+              head.appendChild(badge);
+            }
+            const titleSpan = document.createElement("span");
+            titleSpan.className = "nikkei-title-text";
+            appendHighlightedText(titleSpan, blk.title, state.searchQuery);
+            head.appendChild(titleSpan);
+            article.appendChild(head);
+          } else if (blk.type === "nikkei-orig") {
+            const orig = document.createElement("div");
+            orig.className = "nikkei-orig";
+            appendHighlightedText(orig, blk.text, state.searchQuery);
+            article.appendChild(orig);
+          } else if (blk.type === "heading") {
             const h3 = document.createElement("h3");
             h3.className = blk.isMain ? "reflow-heading title-main" : "reflow-heading";
             h3.style.fontSize = `${Math.round(state.reflowFontSize * blk.scale)}px`;
