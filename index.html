@@ -396,6 +396,118 @@
       color: #94a3b8;
     }
 
+    /* Nikkei Monthly Report Reflow Styles (v8) */
+    .monthly-month {
+      display: inline-block;
+      font-size: 0.78em;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      color: #173f59;
+      background: #eaf1f5;
+      padding: 3px 10px;
+      border-radius: 999px;
+      margin-bottom: 0.5em;
+    }
+
+    .theme-dark .monthly-month {
+      color: #93c5fd;
+      background: #1e293b;
+    }
+
+    .monthly-cover-title {
+      font-weight: 800;
+      font-size: 1.55em;
+      line-height: 1.3;
+      color: #173f59;
+      margin: 0 0 0.7em 0;
+      letter-spacing: -0.01em;
+    }
+
+    .theme-dark .monthly-cover-title {
+      color: #f8fafc;
+    }
+
+    .monthly-toc-heading {
+      font-weight: 700;
+      font-size: 0.95em;
+      color: #173f59;
+      margin: 1.3em 0 0.4em 0;
+      padding-bottom: 0.25em;
+      border-bottom: 1.5px solid #173f59;
+    }
+
+    .theme-dark .monthly-toc-heading {
+      color: #93c5fd;
+      border-bottom-color: #60a5fa;
+    }
+
+    .monthly-chapter-title {
+      font-weight: 800;
+      font-size: 1.24em;
+      line-height: 1.42;
+      color: #173f59;
+      margin-top: 2em;
+      margin-bottom: 0.65em;
+      padding-top: 1.2em;
+      border-top: 2px solid rgba(23, 63, 89, 0.22);
+    }
+
+    .monthly-chapter-title.is-first {
+      margin-top: 0.4em;
+      padding-top: 0.8em;
+    }
+
+    .theme-dark .monthly-chapter-title {
+      color: #93c5fd;
+      border-top-color: rgba(147, 197, 253, 0.25);
+    }
+
+    .monthly-lead {
+      background: #f4f8fa;
+      border-left: 3px solid #173f59;
+      border-radius: 0 8px 8px 0;
+      padding: 10px 13px;
+      margin: 0.4em 0 1em 0;
+      font-size: 0.94em;
+      font-weight: 600;
+      line-height: 1.65;
+      color: #1e293b;
+    }
+
+    .theme-dark .monthly-lead {
+      background: #1e293b;
+      border-left-color: #60a5fa;
+      color: #e2e8f0;
+    }
+
+    .monthly-section-heading {
+      font-weight: 700;
+      font-size: 1.05em;
+      line-height: 1.48;
+      color: #173f59;
+      margin-top: 1.35em;
+      margin-bottom: 0.45em;
+      padding-left: 9px;
+      border-left: 3px solid #245e85;
+    }
+
+    .theme-dark .monthly-section-heading {
+      color: #93c5fd;
+      border-left-color: #60a5fa;
+    }
+
+    .monthly-note {
+      font-size: 0.78em;
+      color: #64748b;
+      line-height: 1.55;
+      margin-top: 0.5em;
+      margin-bottom: 0.6em;
+    }
+
+    .theme-dark .monthly-note {
+      color: #94a3b8;
+    }
+
     .reflow-visual-wrap {
       margin: 14px -6px;
       padding: 6px;
@@ -615,10 +727,10 @@
     <div id="scrollStage" class="hidden"></div>
     <div id="reflowStage" class="hidden"></div>
 
-    <div id="loadingOverlay" class="hidden fixed inset-0 z-30 flex items-center justify-center bg-white/80 backdrop-blur-sm">
-      <div class="flex flex-col items-center gap-3 px-6 py-4 rounded-2xl bg-slate-900 text-white shadow-xl">
+    <div id="loadingOverlay" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-white/80 backdrop-blur-sm">
+      <div class="flex flex-col items-center gap-3 px-6 py-4 rounded-2xl bg-slate-900 text-white shadow-xl max-w-[85vw]">
         <div class="w-6 h-6 border-2 border-white/30 border-t-white rounded-full animate-spin"></div>
-        <span id="loadingText" class="text-xs font-medium tracking-wide">PDFを読み込み中...</span>
+        <span id="loadingText" class="text-xs font-medium tracking-wide text-center whitespace-pre-line leading-relaxed">PDFを読み込み中...</span>
       </div>
     </div>
   </main>
@@ -1429,8 +1541,17 @@
         line.items.sort((a, b) => a.x - b.x);
         let rawText = "";
         let prevEnd = null;
+        let boldChars = 0;
+        let totalChars = 0;
         for (let idx = 0; idx < line.items.length; idx++) {
           const it = line.items[idx];
+          const len = (it.str || "").trim().length;
+          totalChars += len;
+          const styleObj = textContent.styles && textContent.styles[it.fontName];
+          const fontDesc = `${it.fontName || ""} ${(styleObj && styleObj.fontFamily) || ""}`;
+          if (/Bold|Heavy|Semibold|Meiryob|GothicB|MinchoB|\bB\b/i.test(fontDesc)) {
+            boldChars += len;
+          }
           if (prevEnd !== null) {
             const gap = it.x - prevEnd;
             if (gap >= line.h * 0.52) {
@@ -1446,6 +1567,7 @@
         line.text = stripBracketNotes(line.rawText);
         line.left = line.items[0].x;
         line.right = line.items[line.items.length - 1].x + line.items[line.items.length - 1].w;
+        line.isBold = totalChars > 0 && boldChars / totalChars >= 0.5;
       });
 
       const filtered = lines.filter((l) => {
@@ -1456,10 +1578,481 @@
             return false;
           }
         }
+        if (l.top > viewport.height * 0.93 && /^\d{1,3}$/.test(n)) {
+          return false;
+        }
         return true;
       });
 
-      return { lines: filtered, viewportHeight: viewport.height };
+      return { lines: filtered, viewportHeight: viewport.height, viewportWidth: viewport.width };
+    }
+
+    function detectNikkeiMonthly(lines, docName = "") {
+      const nameNorm = (docName || "").normalize("NFKC");
+      if (/月次分析|月次レポート/.test(nameNorm)) return true;
+      const joined = lines.map((l) => normalizePdfRadicals(l.text || "").normalize("NFKC")).join("\n");
+      if (/日経(?:ニュース)?月次分析/.test(joined)) return true;
+      if (/市場環境[｜|]/.test(joined)) return true;
+      if (/目次/.test(joined) && /202\d年\d{1,2}月/.test(joined) && /総括[―—－-]/.test(joined)) return true;
+      return false;
+    }
+
+    async function renderPageRegionImage(pdfDoc, pageNum, yTop, yBottom, canvasCache, renderScale = 2.0) {
+      let entry = canvasCache.get(pageNum);
+      if (!entry) {
+        const page = await pdfDoc.getPage(pageNum);
+        const vp = page.getViewport({ scale: renderScale });
+        const off = document.createElement("canvas");
+        off.width = Math.ceil(vp.width);
+        off.height = Math.ceil(vp.height);
+        const ctx = off.getContext("2d", { alpha: false });
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, off.width, off.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        entry = { canvas: off, width: off.width, height: off.height };
+        canvasCache.set(pageNum, entry);
+      }
+
+      const marginX = Math.floor(entry.width * 0.05);
+      const cropX = marginX;
+      const cropW = Math.max(40, entry.width - marginX * 2);
+      const cropY = Math.max(0, Math.floor(yTop));
+      const cropBottom = Math.min(entry.height, Math.ceil(yBottom));
+      const cropH = Math.max(40, cropBottom - cropY);
+
+      const c = document.createElement("canvas");
+      c.width = cropW;
+      c.height = cropH;
+      const cctx = c.getContext("2d", { alpha: false });
+      cctx.fillStyle = "#ffffff";
+      cctx.fillRect(0, 0, cropW, cropH);
+      cctx.drawImage(entry.canvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+      return c.toDataURL("image/png");
+    }
+
+    async function buildNikkeiMonthlyBlocks(pdfDoc, perPageData) {
+      const allLines = [];
+      for (const pd of perPageData) {
+        for (const l of pd.lines) allLines.push(l);
+      }
+      if (!allLines.length) return [];
+
+      // Estimate body line height across prose lines
+      const heights = allLines.map((l) => l.h).sort((a, b) => a - b);
+      const bodyH = heights[Math.floor(heights.length * 0.5)] || 20.6;
+
+      // Estimate median same-page line gap
+      const gaps = [];
+      for (let i = 1; i < allLines.length; i++) {
+        if (allLines[i].pageNum !== allLines[i - 1].pageNum) continue;
+        const g = allLines[i].top - allLines[i - 1].bottom;
+        if (g > 0 && g < bodyH * 2.2) gaps.push(g);
+      }
+      gaps.sort((a, b) => a - b);
+      const medianGap = gaps.length ? gaps[Math.floor(gaps.length * 0.45)] : bodyH * 0.35;
+
+      const blocks = [];
+      const canvasCache = new Map();
+      let currentPara = null;
+      let tocItems = [];
+      let tocPage = 1;
+      let inCover = true;
+      let inToc = false;
+      let chapterCount = 0;
+
+      function flushPara() {
+        if (currentPara && currentPara.text.trim()) {
+          blocks.push({ type: "para", text: currentPara.text.trim(), pageNum: currentPara.pageNum });
+        }
+        currentPara = null;
+      }
+
+      function flushToc() {
+        if (tocItems.length) {
+          blocks.push({ type: "nikkei-toc", items: tocItems.slice(), pageNum: tocPage });
+          tocItems = [];
+        }
+      }
+
+      function isEndPunct(str) {
+        return /[。！？!?」』）\)]$/.test((str || "").trim());
+      }
+
+      function joinLineText(prev, next) {
+        if (!prev) return next;
+        if (/[A-Za-z0-9]$/.test(prev) && /^[A-Za-z0-9]/.test(next)) {
+          return `${prev} ${next}`;
+        }
+        return `${prev}${next}`;
+      }
+
+      for (const pd of perPageData) {
+        const pg = pd.pageNum;
+        const lines = pd.lines;
+        const vpW = pd.viewportWidth || 1190;
+        const vpH = pd.viewportHeight || 1684;
+        if (!lines.length) continue;
+
+        // Check if this page is a Market Environment page (市場環境｜...)
+        const firstNorm = normalizePdfRadicals(lines[0].text || "").normalize("NFKC").trim();
+        const isMarketPage = /^市場環境[｜|]/.test(firstNorm);
+
+        if (isMarketPage) {
+          flushPara();
+          flushToc();
+          inCover = false;
+          inToc = false;
+
+          // Collect chapter title lines (16pt)
+          let idx = 0;
+          let titleTxt = normalizePdfRadicals(lines[0].text);
+          let titleBottom = lines[0].bottom;
+          while (idx + 1 < lines.length && lines[idx + 1].h >= bodyH * 1.32 && lines[idx + 1].top - titleBottom < bodyH * 1.2) {
+            idx++;
+            titleTxt = joinLineText(titleTxt, normalizePdfRadicals(lines[idx].text));
+            titleBottom = lines[idx].bottom;
+          }
+          chapterCount++;
+          blocks.push({
+            type: "monthly-chapter-title",
+            text: titleTxt,
+            isFirst: chapterCount === 1,
+            pageNum: pg
+          });
+
+          // Find where commentary prose begins below chart + legend + KPI table
+          let commIdx = -1;
+          for (let k = idx + 1; k < lines.length; k++) {
+            const lk = lines[k];
+            const nk = normalizePdfRadicals(lk.text || "").normalize("NFKC").trim();
+            // Market template subheadings are 11.2pt Bold; body is 10.3pt Regular; table/chart are <= 8.6pt
+            const isSub = lk.h >= bodyH * 1.04 && (lk.isBold || lk.left <= vpW * 0.16);
+            const isLongProse = lk.h >= bodyH * 0.94 && lk.left <= vpW * 0.16 && nk.length >= 22 && /[、。]/.test(nk);
+            if (k > idx + 3 && (isSub || isLongProse)) {
+              commIdx = k;
+              break;
+            }
+          }
+
+          const cropTop = titleBottom + 4;
+          const cropBottom = commIdx !== -1
+            ? Math.max(cropTop + 60, lines[commIdx].top - 10)
+            : Math.min(vpH - 40, lines[lines.length - 1].bottom + 24);
+
+          try {
+            const src = await renderPageRegionImage(pdfDoc, pg, cropTop, cropBottom, canvasCache, 2.0);
+            blocks.push({ type: "visual", src, alt: titleTxt, pageNum: pg });
+          } catch (e) {
+            console.error("Market visual crop error:", e);
+          }
+
+          // Reflow commentary below the visual
+          if (commIdx !== -1) {
+            for (let k = commIdx; k < lines.length; k++) {
+              const l = lines[k];
+              const disp = normalizePdfRadicals(l.text);
+              const norm = disp.normalize("NFKC").trim();
+              const prevL = k > commIdx ? lines[k - 1] : null;
+              const vGap = prevL ? (l.top - prevL.bottom) : 999;
+
+              if (l.h <= bodyH * 0.84) {
+                flushPara();
+                blocks.push({ type: "monthly-note", text: disp, pageNum: pg });
+                continue;
+              }
+              if (l.h >= bodyH * 1.05 || (l.isBold && norm.length <= 44 && !isEndPunct(norm))) {
+                flushPara();
+                let hTxt = disp;
+                while (
+                  k + 1 < lines.length &&
+                  (lines[k + 1].h >= bodyH * 1.05 || lines[k + 1].isBold) &&
+                  lines[k + 1].top - lines[k].bottom < bodyH * 0.9
+                ) {
+                  k++;
+                  hTxt = joinLineText(hTxt, normalizePdfRadicals(lines[k].text));
+                }
+                blocks.push({ type: "monthly-section-heading", text: hTxt, pageNum: pg });
+                continue;
+              }
+              if (!currentPara) {
+                currentPara = { text: disp, pageNum: pg };
+              } else {
+                const startNew = vGap > medianGap + bodyH * 0.18 && isEndPunct(currentPara.text);
+                if (startNew) {
+                  flushPara();
+                  currentPara = { text: disp, pageNum: pg };
+                } else {
+                  currentPara.text = joinLineText(currentPara.text, disp);
+                }
+              }
+            }
+            flushPara();
+          }
+          continue;
+        }
+
+        // Detect horizontal bar chart range on prose chapter pages (総事象数 or far-right bar values)
+        let chartStart = -1;
+        let chartEnd = -1;
+        const totalCalloutIdx = lines.findIndex((l) => /総事象数/.test(normalizePdfRadicals(l.text || "").normalize("NFKC")));
+        const barRowIndices = [];
+        for (let k = 0; k < lines.length; k++) {
+          const lk = lines[k];
+          const lastIt = lk.items && lk.items[lk.items.length - 1];
+          if (
+            lastIt &&
+            lastIt.x >= vpW * 0.78 &&
+            /^\d{1,4}$/.test(lastIt.str.trim()) &&
+            lk.h <= bodyH * 0.96 &&
+            lk.items.length >= 2
+          ) {
+            barRowIndices.push(k);
+          }
+        }
+        if (!inCover && (totalCalloutIdx !== -1 || barRowIndices.length >= 3)) {
+          const firstMetric = Math.min(
+            totalCalloutIdx !== -1 ? totalCalloutIdx : Infinity,
+            barRowIndices.length ? barRowIndices[0] : Infinity
+          );
+          const lastMetric = Math.max(
+            totalCalloutIdx !== -1 ? totalCalloutIdx : -1,
+            barRowIndices.length ? barRowIndices[barRowIndices.length - 1] : -1
+          );
+          if (firstMetric !== Infinity && lastMetric >= firstMetric) {
+            chartStart = firstMetric;
+            // Include the chart title line right above the bar rows / 総事象数
+            if (chartStart > 0) {
+              const above = lines[chartStart - 1];
+              const aboveNorm = normalizePdfRadicals(above.text || "").normalize("NFKC").trim();
+              if (
+                above.h < bodyH * 1.25 &&
+                lines[chartStart].top - above.bottom < bodyH * 2.5 &&
+                (/上位\d+項目|内訳|件数|事象|推移|比較|分類|構成/.test(aboveNorm) || above.isBold)
+              ) {
+                chartStart--;
+              }
+            }
+            chartEnd = lastMetric;
+            // Include any stray numeric callout line immediately after chartEnd (within 25px)
+            while (chartEnd + 1 < lines.length && lines[chartEnd + 1].h <= bodyH * 0.96 && lines[chartEnd + 1].top - lines[chartEnd].bottom < bodyH * 1.2 && /^\d+(?:件)?$/.test(normalizePdfRadicals(lines[chartEnd + 1].text || "").normalize("NFKC").trim())) {
+              chartEnd++;
+            }
+          }
+        }
+
+        // If page 2+ starts with a chapter title (16pt), exit cover/TOC mode
+        if (pg > 1 && lines[0].h >= bodyH * 1.32) {
+          flushPara();
+          flushToc();
+          inCover = false;
+          inToc = false;
+        }
+
+        let justSawChapterTitle = false;
+
+        for (let i = 0; i < lines.length; i++) {
+          // If entering embedded bar chart region, crop and emit visual once
+          if (chartStart !== -1 && i === chartStart) {
+            flushPara();
+            justSawChapterTitle = false;
+            const cTop = lines[chartStart].top - 12;
+            const cBot = lines[chartEnd].bottom + 18;
+            const cAlt = normalizePdfRadicals(lines[chartStart].text || "図表");
+            try {
+              const src = await renderPageRegionImage(pdfDoc, pg, cTop, cBot, canvasCache, 2.0);
+              blocks.push({ type: "visual", src, alt: cAlt, pageNum: pg });
+            } catch (e) {
+              console.error("Chart crop error:", e);
+            }
+            i = chartEnd;
+            continue;
+          }
+
+          const l = lines[i];
+          const disp = normalizePdfRadicals(l.text);
+          const norm = disp.normalize("NFKC").trim();
+          const prevL = i > 0 ? lines[i - 1] : null;
+          const vGap = prevL ? (l.top - prevL.bottom) : 999;
+
+          // Cover page handling
+          if (inCover) {
+            if (pg === 1 && i <= 2 && /^\d{4}年\d{1,2}月/.test(norm) && norm.length <= 20) {
+              flushPara();
+              blocks.push({ type: "monthly-month", text: disp, pageNum: pg });
+              continue;
+            }
+            if (pg === 1 && i <= 3 && (l.h >= bodyH * 1.85 || /^日経(?:ニュース)?月次分析$/.test(norm))) {
+              flushPara();
+              blocks.push({ type: "monthly-cover-title", text: disp, pageNum: pg });
+              continue;
+            }
+            if (norm === "目次") {
+              flushPara();
+              inToc = true;
+              tocPage = pg;
+              blocks.push({ type: "monthly-toc-heading", text: "目次", pageNum: pg });
+              continue;
+            }
+            if (inToc) {
+              // Check if line has a right-column page number
+              const lastIt = l.items && l.items[l.items.length - 1];
+              const hasRightPageNum = !!(
+                lastIt &&
+                lastIt.x >= vpW * 0.78 &&
+                /^\d{1,3}$/.test(lastIt.str.trim()) &&
+                l.items.length >= 2
+              );
+              if (hasRightPageNum) {
+                const targetPg = parseInt(lastIt.str.trim(), 10);
+                // Reconstruct label without the trailing page number item
+                let lbl = "";
+                let prevEnd = null;
+                for (let m = 0; m < l.items.length - 1; m++) {
+                  const it = l.items[m];
+                  if (prevEnd !== null && it.x - prevEnd > l.h * 0.25) lbl += " ";
+                  lbl += it.str;
+                  prevEnd = it.x + it.w;
+                }
+                lbl = normalizePdfRadicals(stripBracketNotes(lbl.trim()));
+                if (lbl) {
+                  tocItems.push({ label: lbl, page: targetPg });
+                }
+                continue;
+              }
+              // Coverage / footer note after TOC
+              if (tocItems.length && (vGap > bodyH * 1.05 || /^(対象|収録|注|※|基準)/.test(norm))) {
+                flushToc();
+                inToc = false;
+                blocks.push({ type: "monthly-note", text: disp, pageNum: pg });
+                continue;
+              }
+              // Wrapped 2nd line of previous TOC title
+              if (tocItems.length) {
+                tocItems[tocItems.length - 1].label = joinLineText(tocItems[tocItems.length - 1].label, disp);
+                continue;
+              }
+            }
+            // Opening paragraphs or post-TOC notes on cover
+            if (l.h <= bodyH * 0.84) {
+              flushPara();
+              blocks.push({ type: "monthly-note", text: disp, pageNum: pg });
+              continue;
+            }
+            if (!currentPara) {
+              currentPara = { text: disp, pageNum: pg };
+            } else {
+              const startNew = vGap > medianGap + bodyH * 0.18 && isEndPunct(currentPara.text);
+              if (startNew) {
+                flushPara();
+                currentPara = { text: disp, pageNum: pg };
+              } else {
+                currentPara.text = joinLineText(currentPara.text, disp);
+              }
+            }
+            continue;
+          }
+
+          // Prose chapter: Chapter title (16pt)
+          if (l.h >= bodyH * 1.32) {
+            flushPara();
+            let titleTxt = disp;
+            while (
+              i + 1 < lines.length &&
+              lines[i + 1].h >= bodyH * 1.32 &&
+              lines[i + 1].top - lines[i].bottom < bodyH * 1.2
+            ) {
+              i++;
+              titleTxt = joinLineText(titleTxt, normalizePdfRadicals(lines[i].text));
+            }
+            chapterCount++;
+            blocks.push({
+              type: "monthly-chapter-title",
+              text: titleTxt,
+              isFirst: chapterCount === 1,
+              pageNum: pg
+            });
+            justSawChapterTitle = true;
+            continue;
+          }
+
+          // Chapter lead (10.6pt Bold immediately after chapter title)
+          if (justSawChapterTitle && (l.isBold || l.h >= bodyH * 1.015) && l.h < bodyH * 1.08) {
+            flushPara();
+            let leadTxt = disp;
+            while (
+              i + 1 < lines.length &&
+              (chartStart === -1 || i + 1 < chartStart) &&
+              (lines[i + 1].isBold || lines[i + 1].h >= bodyH * 1.015) &&
+              lines[i + 1].h < bodyH * 1.08 &&
+              lines[i + 1].top - lines[i].bottom < bodyH * 0.9
+            ) {
+              i++;
+              leadTxt = joinLineText(leadTxt, normalizePdfRadicals(lines[i].text));
+            }
+            blocks.push({ type: "monthly-lead", text: leadTxt, pageNum: pg });
+            justSawChapterTitle = false;
+            continue;
+          }
+          justSawChapterTitle = false;
+
+          // Chapter notes / footnotes (8.0pt)
+          if (l.h <= bodyH * 0.84) {
+            flushPara();
+            let noteTxt = disp;
+            while (
+              i + 1 < lines.length &&
+              lines[i + 1].h <= bodyH * 0.84 &&
+              lines[i + 1].top - lines[i].bottom < bodyH * 0.85
+            ) {
+              i++;
+              noteTxt = joinLineText(noteTxt, normalizePdfRadicals(lines[i].text));
+            }
+            blocks.push({ type: "monthly-note", text: noteTxt, pageNum: pg });
+            continue;
+          }
+
+          // Section heading (11.2pt Bold)
+          if (
+            l.h >= bodyH * 1.06 ||
+            (l.isBold && norm.length <= 48 && !isEndPunct(norm) && (!currentPara || vGap > medianGap + bodyH * 0.15))
+          ) {
+            flushPara();
+            let hTxt = disp;
+            while (
+              i + 1 < lines.length &&
+              (chartStart === -1 || i + 1 < chartStart) &&
+              (lines[i + 1].h >= bodyH * 1.06 || (lines[i + 1].isBold && lines[i + 1].h >= bodyH * 0.98)) &&
+              lines[i + 1].h < bodyH * 1.32 &&
+              lines[i + 1].top - lines[i].bottom < bodyH * 0.9
+            ) {
+              i++;
+              hTxt = joinLineText(hTxt, normalizePdfRadicals(lines[i].text));
+            }
+            blocks.push({ type: "monthly-section-heading", text: hTxt, pageNum: pg });
+            continue;
+          }
+
+          // Normal body paragraph (joins seamlessly across lines & page breaks)
+          if (!currentPara) {
+            currentPara = { text: disp, pageNum: pg };
+          } else {
+            const samePage = i > 0;
+            const startNew = samePage
+              ? (vGap > medianGap + bodyH * 0.18 && isEndPunct(currentPara.text))
+              : isEndPunct(currentPara.text);
+            if (startNew) {
+              flushPara();
+              currentPara = { text: disp, pageNum: pg };
+            } else {
+              currentPara.text = joinLineText(currentPara.text, disp);
+            }
+          }
+        }
+      }
+
+      flushToc();
+      flushPara();
+      return blocks;
     }
 
     function buildNikkeiDigestBlocks(allLines) {
@@ -1743,7 +2336,7 @@
       }
     }
 
-    async function renderNikkeiContinuous(targetPageNum, { scrollToHighlight = false, smooth = false } = {}) {
+    async function renderNikkeiContinuous(targetPageNum, { scrollToHighlight = false, smooth = false, kind = "digest" } = {}) {
       if (!state.pdfDoc) return;
       const safePage = Math.max(1, Math.min(state.totalPages, targetPageNum));
       state.currentPage = safePage;
@@ -1751,28 +2344,48 @@
       persistCurrentPage(safePage);
       updateControlsUI();
 
+      const resolvedKind = (state.nikkeiCache && state.nikkeiCache.docName === state.docName && state.nikkeiCache.kind)
+        ? state.nikkeiCache.kind
+        : kind;
+
       let blocks = null;
       if (
         state.nikkeiCache &&
         state.nikkeiCache.docName === state.docName &&
-        state.nikkeiCache.totalPages === state.totalPages
+        state.nikkeiCache.totalPages === state.totalPages &&
+        state.nikkeiCache.kind === resolvedKind
       ) {
         blocks = state.nikkeiCache.blocks;
       } else {
-        reflowStage.innerHTML = `<div class="max-w-md mx-auto py-12 text-center text-xs text-slate-400">全${state.totalPages}ページを連続表示用に最適化中...</div>`;
-        const allLines = [];
-        for (let p = 1; p <= state.totalPages; p++) {
-          const page = await state.pdfDoc.getPage(p);
-          const { lines } = await extractTextLinesFromPage(page, p, 2.0);
-          for (const l of lines) allLines.push(l);
-          if (p % 8 === 0) {
-            await new Promise((r) => setTimeout(r, 0));
+        const label = resolvedKind === "monthly" ? "月次分析レポート" : "連続表示用";
+        reflowStage.innerHTML = `<div class="max-w-md mx-auto py-12 text-center text-xs text-slate-400">全${state.totalPages}ページを${label}に最適化中...</div>`;
+        if (resolvedKind === "monthly") {
+          const perPageData = [];
+          for (let p = 1; p <= state.totalPages; p++) {
+            const page = await state.pdfDoc.getPage(p);
+            const extracted = await extractTextLinesFromPage(page, p, 2.0);
+            perPageData.push({ pageNum: p, ...extracted });
+            if (p % 6 === 0) {
+              await new Promise((r) => setTimeout(r, 0));
+            }
           }
+          blocks = await buildNikkeiMonthlyBlocks(state.pdfDoc, perPageData);
+        } else {
+          const allLines = [];
+          for (let p = 1; p <= state.totalPages; p++) {
+            const page = await state.pdfDoc.getPage(p);
+            const { lines } = await extractTextLinesFromPage(page, p, 2.0);
+            for (const l of lines) allLines.push(l);
+            if (p % 8 === 0) {
+              await new Promise((r) => setTimeout(r, 0));
+            }
+          }
+          blocks = buildNikkeiDigestBlocks(allLines);
         }
-        blocks = buildNikkeiDigestBlocks(allLines);
         state.nikkeiCache = {
           docName: state.docName,
           totalPages: state.totalPages,
+          kind: resolvedKind,
           blocks
         };
       }
@@ -1783,7 +2396,55 @@
 
       for (const blk of blocks) {
         let el = null;
-        if (blk.type === "nikkei-summary") {
+        if (blk.type === "monthly-month") {
+          const badge = document.createElement("div");
+          badge.className = "monthly-month";
+          appendHighlightedText(badge, blk.text, state.searchQuery);
+          el = badge;
+        } else if (blk.type === "monthly-cover-title") {
+          const h1 = document.createElement("h1");
+          h1.className = "monthly-cover-title";
+          appendHighlightedText(h1, blk.text, state.searchQuery);
+          el = h1;
+        } else if (blk.type === "monthly-toc-heading") {
+          const h2 = document.createElement("h2");
+          h2.className = "monthly-toc-heading";
+          appendHighlightedText(h2, blk.text, state.searchQuery);
+          el = h2;
+        } else if (blk.type === "monthly-chapter-title") {
+          const h2 = document.createElement("h2");
+          h2.className = blk.isFirst ? "monthly-chapter-title is-first" : "monthly-chapter-title";
+          appendHighlightedText(h2, blk.text, state.searchQuery);
+          el = h2;
+        } else if (blk.type === "monthly-lead") {
+          const box = document.createElement("div");
+          box.className = "monthly-lead";
+          appendHighlightedText(box, blk.text, state.searchQuery);
+          el = box;
+        } else if (blk.type === "monthly-section-heading") {
+          const h3 = document.createElement("h3");
+          h3.className = "monthly-section-heading";
+          appendHighlightedText(h3, blk.text, state.searchQuery);
+          el = h3;
+        } else if (blk.type === "monthly-note") {
+          const note = document.createElement("div");
+          note.className = "monthly-note";
+          appendHighlightedText(note, blk.text, state.searchQuery);
+          el = note;
+        } else if (blk.type === "visual") {
+          const wrap = document.createElement("div");
+          wrap.className = "reflow-visual-wrap";
+          const img = document.createElement("img");
+          img.src = blk.src;
+          img.alt = blk.alt || "図表";
+          img.loading = "lazy";
+          wrap.appendChild(img);
+          wrap.addEventListener("click", (e) => {
+            e.stopPropagation();
+            wrap.classList.toggle("zoomed");
+          });
+          el = wrap;
+        } else if (blk.type === "nikkei-summary") {
           const box = document.createElement("div");
           box.className = "nikkei-summary-box";
           for (const lineTxt of blk.lines) {
@@ -1968,22 +2629,38 @@
       if (!state.pdfDoc) return;
       const safePage = Math.max(1, Math.min(state.totalPages, pageNum));
 
-      // Fast check for Nikkei Digest PDF -> seamless continuous scroll mode (v5)
-      let isNikkeiDoc =
-        (state.nikkeiCache && state.nikkeiCache.docName === state.docName && state.nikkeiCache.totalPages === state.totalPages) ||
-        /日経|朝刊|夕刊|要約/.test((state.docName || "").normalize("NFKC"));
-
-      if (!isNikkeiDoc) {
+      // Fast check for Nikkei Monthly Report / Nikkei Digest -> seamless continuous scroll mode
+      const docNameNorm = (state.docName || "").normalize("NFKC");
+      let continuousKind = null;
+      if (state.nikkeiCache && state.nikkeiCache.docName === state.docName && state.nikkeiCache.totalPages === state.totalPages) {
+        continuousKind = state.nikkeiCache.kind || "digest";
+      } else if (/月次分析|月次レポート/.test(docNameNorm)) {
+        continuousKind = "monthly";
+      } else if (/朝刊|夕刊|要約|日経MJ|地方経済面/.test(docNameNorm)) {
+        continuousKind = "digest";
+      } else {
         try {
-          const checkPage = await state.pdfDoc.getPage(safePage);
-          const { lines: checkLines } = await extractTextLinesFromPage(checkPage, safePage, 2.0);
-          isNikkeiDoc = detectNikkeiDigest(checkLines, state.docName);
+          const p1 = await state.pdfDoc.getPage(1);
+          const { lines: p1Lines } = await extractTextLinesFromPage(p1, 1, 2.0);
+          if (detectNikkeiMonthly(p1Lines, state.docName)) {
+            continuousKind = "monthly";
+          } else if (detectNikkeiDigest(p1Lines, state.docName)) {
+            continuousKind = "digest";
+          } else if (safePage !== 1) {
+            const checkPage = await state.pdfDoc.getPage(safePage);
+            const { lines: checkLines } = await extractTextLinesFromPage(checkPage, safePage, 2.0);
+            if (detectNikkeiMonthly(checkLines, state.docName)) {
+              continuousKind = "monthly";
+            } else if (detectNikkeiDigest(checkLines, state.docName)) {
+              continuousKind = "digest";
+            }
+          }
         } catch (_) {}
       }
 
-      if (isNikkeiDoc) {
+      if (continuousKind) {
         try {
-          await renderNikkeiContinuous(safePage, { scrollToHighlight: !!state.searchQuery });
+          await renderNikkeiContinuous(safePage, { scrollToHighlight: !!state.searchQuery, kind: continuousKind });
           return;
         } catch (err) {
           console.error("Nikkei continuous render error:", err);
@@ -3171,12 +3848,57 @@
       }
     });
 
-    function readLocalFile(file) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        loadPdfData(new Uint8Array(reader.result), file.name, { saveToDb: true });
-      };
-      reader.readAsArrayBuffer(file);
+    async function readLocalFile(file) {
+      if (!file) return;
+      const shortName = file.name.length > 28 ? `${file.name.slice(0, 26)}…` : file.name;
+      setHudVisible(false);
+      historyModal.classList.add("hidden");
+      setLoading(true, `ファイルを読み込み中...\n${shortName}`);
+
+      // Yield a frame so iOS Safari paints the loading overlay immediately
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0)));
+
+      try {
+        let arrayBuf = null;
+        try {
+          arrayBuf = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onprogress = (ev) => {
+              if (ev.lengthComputable && ev.total > 0) {
+                const pct = Math.min(99, Math.round((ev.loaded / ev.total) * 100));
+                setLoading(true, `ファイルを読み込み中... (${pct}%)\n${shortName}`);
+              }
+            };
+            reader.onload = () => resolve(reader.result);
+            reader.onerror = () => reject(reader.error || new Error("FileReader error"));
+            reader.onabort = () => reject(new Error("FileReader aborted"));
+            reader.readAsArrayBuffer(file);
+          });
+        } catch (readerErr) {
+          if (typeof file.arrayBuffer === "function") {
+            arrayBuf = await file.arrayBuffer();
+          } else {
+            throw readerErr;
+          }
+        }
+
+        const bytes = new Uint8Array(arrayBuf || 0);
+        if (!bytes.byteLength) {
+          throw new Error("EMPTY_FILE");
+        }
+
+        await loadPdfData(bytes, file.name, { saveToDb: true });
+      } catch (err) {
+        console.error("Failed to read local file:", err);
+        setLoading(false);
+        if (err && err.message === "EMPTY_FILE") {
+          showToast("ファイルが空のため開けませんでした。Google Driveアプリ側で一度開いてから再度お試しください。", 4500);
+        } else {
+          showToast("ファイルの読み込みに失敗しました。Google Driveの同期・通信状況を確認して再度お試しください。", 4500);
+        }
+      } finally {
+        localFileInput.value = "";
+      }
     }
 
     async function ensureSearchIndex() {
@@ -3456,6 +4178,7 @@
       const file = e.target.files && e.target.files[0];
       if (file) {
         readLocalFile(file);
+      } else {
         e.target.value = "";
       }
     });

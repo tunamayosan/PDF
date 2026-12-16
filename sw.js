@@ -1,4 +1,4 @@
-const CACHE_NAME = "purepdf-offline-v6";
+const CACHE_NAME = "purepdf-offline-v8";
 const PRECACHE_ASSETS = [
   "./",
   "./index.html",
