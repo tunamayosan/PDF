@@ -508,6 +508,64 @@
       color: #94a3b8;
     }
 
+    /* Main Business List for Financial Reports (v9) */
+    .reflow-business-box {
+      background: #f8fafc;
+      border-left: 3px solid #1e3a5f;
+      border-radius: 0 8px 8px 0;
+      padding: 10px 12px;
+      margin: 0.65em 0 1em 0;
+      font-size: 0.92em;
+      line-height: 1.62;
+    }
+
+    .theme-dark .reflow-business-box {
+      background: #1e293b;
+      border-left-color: #60a5fa;
+    }
+
+    .reflow-business-label {
+      font-size: 0.84em;
+      font-weight: 700;
+      color: #1e3a5f;
+      margin-bottom: 0.4em;
+    }
+
+    .theme-dark .reflow-business-label {
+      color: #93c5fd;
+    }
+
+    .reflow-business-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 0.38em;
+    }
+
+    .reflow-business-item {
+      position: relative;
+      padding-left: 0.9em;
+    }
+
+    .reflow-business-item::before {
+      content: "・";
+      position: absolute;
+      left: 0;
+      color: #64748b;
+      font-weight: 700;
+    }
+
+    .reflow-business-name {
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .theme-dark .reflow-business-name {
+      color: #f8fafc;
+    }
+
     .reflow-visual-wrap {
       margin: 14px -6px;
       padding: 6px;
@@ -2964,6 +3022,53 @@
         }
         } // end else (!isNikkeiDigest)
 
+        // Format "主な事業" blocks by splitting on ／ (removing ／) into clean bullet items (v9)
+        function splitMainBusinessItems(bodyText) {
+          const parts = bodyText
+            .split(/\s*(?:／|\s+\/\s+)\s*/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          return parts.map((seg) => {
+            const m = seg.match(/^([^：:]{1,28})([：:])\s*(.*)$/s);
+            if (m) {
+              return { name: m[1].trim(), sep: m[2], desc: m[3].trim() };
+            }
+            return { name: "", sep: "", desc: seg };
+          });
+        }
+
+        const formattedBlocks = [];
+        for (let bi = 0; bi < blocks.length; bi++) {
+          const cur = blocks[bi];
+          const curText = (cur.text || "").trim();
+          const inlineMatch = (cur.type === "para" || cur.type === "lead")
+            ? curText.match(/^主な事業[\s　：:]+(.+)$/s)
+            : null;
+          if (inlineMatch) {
+            const items = splitMainBusinessItems(inlineMatch[1]);
+            if (items.length) {
+              formattedBlocks.push({ type: "main-business", label: "主な事業", items });
+              continue;
+            }
+          }
+          if (
+            (cur.type === "lead" || cur.type === "para" || cur.type === "heading") &&
+            /^主な事業[：:]?$/.test(curText) &&
+            bi + 1 < blocks.length &&
+            blocks[bi + 1].type === "para" &&
+            (blocks[bi + 1].text || "").trim()
+          ) {
+            const items = splitMainBusinessItems(blocks[bi + 1].text.trim());
+            if (items.length) {
+              formattedBlocks.push({ type: "main-business", label: "主な事業", items });
+              bi++;
+              continue;
+            }
+          }
+          formattedBlocks.push(cur);
+        }
+        blocks = formattedBlocks;
+
         const article = document.createElement("article");
         article.className = "reflow-article";
         article.style.fontSize = `${state.reflowFontSize}px`;
@@ -2974,7 +3079,34 @@
         const actualLeft = cropRight > cropLeft + 100 ? cropLeft : 0;
 
         for (const blk of blocks) {
-          if (blk.type === "nikkei-summary") {
+          if (blk.type === "main-business") {
+            const box = document.createElement("div");
+            box.className = "reflow-business-box";
+            const lbl = document.createElement("div");
+            lbl.className = "reflow-business-label";
+            appendHighlightedText(lbl, blk.label || "主な事業", state.searchQuery);
+            box.appendChild(lbl);
+            const ul = document.createElement("ul");
+            ul.className = "reflow-business-list";
+            for (const item of blk.items) {
+              const li = document.createElement("li");
+              li.className = "reflow-business-item";
+              if (item.name) {
+                const nameSpan = document.createElement("span");
+                nameSpan.className = "reflow-business-name";
+                appendHighlightedText(nameSpan, `${item.name}${item.sep || "："}`, state.searchQuery);
+                li.appendChild(nameSpan);
+              }
+              if (item.desc) {
+                const descSpan = document.createElement("span");
+                appendHighlightedText(descSpan, item.desc, state.searchQuery);
+                li.appendChild(descSpan);
+              }
+              ul.appendChild(li);
+            }
+            box.appendChild(ul);
+            article.appendChild(box);
+          } else if (blk.type === "nikkei-summary") {
             const box = document.createElement("div");
             box.className = "nikkei-summary-box";
             for (const lineTxt of blk.lines) {
