@@ -376,6 +376,24 @@
       border-left-color: #475569;
     }
 
+    .nikkei-product-spec {
+      display: inline-block;
+      margin-top: -0.42em;
+      margin-bottom: 0.95em;
+      padding: 2px 9px;
+      border-radius: 6px;
+      background: #f1f5f9;
+      color: #475569;
+      font-size: 0.8em;
+      font-weight: 500;
+      line-height: 1.5;
+    }
+
+    .theme-dark .nikkei-product-spec {
+      background: #1e293b;
+      color: #94a3b8;
+    }
+
     .nikkei-end-footer {
       margin-top: 2.2em;
       padding-top: 1.2em;
@@ -2155,7 +2173,18 @@
 
       function flushPara() {
         if (currentPara && currentPara.text.trim()) {
-          blocks.push({ type: "para", text: currentPara.text.trim(), pageNum: currentPara.pageNum });
+          const txt = currentPara.text.trim();
+          if (currentPara.isShinseihin) {
+            const specMatch = txt.match(/^(.*?[。！？])\s*[（(]([^（）()]{2,80})[）)]\s*$/);
+            if (specMatch) {
+              blocks.push({ type: "para", text: specMatch[1].trim(), pageNum: currentPara.pageNum });
+              blocks.push({ type: "nikkei-product-spec", text: specMatch[2].trim(), pageNum: currentPara.pageNum });
+              hasArticleOrSectionAbove = true;
+              currentPara = null;
+              return;
+            }
+          }
+          blocks.push({ type: "para", text: txt, pageNum: currentPara.pageNum });
           hasArticleOrSectionAbove = true;
         }
         currentPara = null;
@@ -2310,24 +2339,46 @@
           continue;
         }
 
-        // 7. New product ("新製品") unstarred article heading
-        if (
-          inShinseihin &&
-          l.h >= bodyH * 1.03 &&
-          !/[。！？）)]$/.test(norm) &&
-          norm.length <= 48 &&
-          (!samePageAsPrev || vGap > Math.max(medianGap * 1.35, bodyH * 0.45) || !hasArticleOrSectionAbove)
-        ) {
-          flushPara();
-          blocks.push({
-            type: "nikkei-article-head",
-            stars: "",
-            title: disp,
-            isFirst: !hasArticleOrSectionAbove,
-            pageNum: pg
-          });
-          hasArticleOrSectionAbove = true;
-          continue;
+        // 7. New product ("新製品") unstarred article heading (v10: supports 10pt title / 9.4pt body & 11.2pt / 10.5pt)
+        if (inShinseihin && !/[。！？）)]$/.test(norm) && norm.length <= 52) {
+          const nxtLine = i + 1 < contentLines.length ? contentLines[i + 1] : null;
+          const nxtSamePage = !!(nxtLine && nxtLine.pageNum === l.pageNum);
+          const isLargerThanBody = l.h >= bodyH * 1.01 || (nxtSamePage && l.h >= nxtLine.h * 1.035);
+          const isAtBoundary = !samePageAsPrev || vGap > Math.max(medianGap * 1.35, bodyH * 0.45) || !hasArticleOrSectionAbove;
+          if ((l.isBold || isLargerThanBody) && isAtBoundary) {
+            flushPara();
+            let prodTitle = disp;
+            while (i + 1 < contentLines.length) {
+              const curr = contentLines[i];
+              const nxt = contentLines[i + 1];
+              const nxtDisp = normalizePdfRadicals(nxt.text);
+              const nxtNorm = nxtDisp.normalize("NFKC").trim();
+              const crossPage = nxt.pageNum !== curr.pageNum;
+              const nxtGap = crossPage ? 0 : (nxt.top - curr.bottom);
+              if (
+                !starRe.test(nxtNorm) &&
+                !origRe.test(nxtNorm) &&
+                !sectionRe.test(nxtNorm) &&
+                !/[。！？）)]$/.test(nxtNorm) &&
+                nxt.h >= l.h - 0.3 &&
+                (crossPage || nxtGap < l.h * 0.85)
+              ) {
+                prodTitle += nxtDisp;
+                i++;
+              } else {
+                break;
+              }
+            }
+            blocks.push({
+              type: "nikkei-article-head",
+              stars: "",
+              title: prodTitle,
+              isFirst: !hasArticleOrSectionAbove,
+              pageNum: pg
+            });
+            hasArticleOrSectionAbove = true;
+            continue;
+          }
         }
 
         // 8. Body paragraph (joins broken sentences seamlessly across page breaks!)
@@ -2350,7 +2401,7 @@
 
         if (startNewPara) {
           flushPara();
-          currentPara = { text: disp, pageNum: pg };
+          currentPara = { text: disp, pageNum: pg, isShinseihin: inShinseihin };
         } else {
           currentPara.text += disp;
         }
@@ -2558,6 +2609,11 @@
           orig.className = "nikkei-orig";
           appendHighlightedText(orig, blk.text, state.searchQuery);
           el = orig;
+        } else if (blk.type === "nikkei-product-spec") {
+          const spec = document.createElement("div");
+          spec.className = "nikkei-product-spec";
+          appendHighlightedText(spec, blk.text, state.searchQuery);
+          el = spec;
         } else if (blk.type === "heading") {
           const h3 = document.createElement("h3");
           h3.className = blk.isMain ? "reflow-heading title-main" : "reflow-heading";
