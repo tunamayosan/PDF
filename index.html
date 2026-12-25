@@ -2305,11 +2305,12 @@
           continue;
         }
 
-        // 6. Original headline ("原文見出し：...") - merges wrapped lines even across page break!
+        // 6. Original headline ("原文見出し：...") - merges wrapped lines even across page break (v11: supports same-size font via tight line gap)
         if (origRe.test(norm)) {
           flushPara(); flushSummary(); flushToc();
           let origText = disp;
           const origH = l.h;
+          const origIsSmaller = origH < bodyH - 0.2;
 
           while (i + 1 < contentLines.length) {
             const curr = contentLines[i];
@@ -2319,13 +2320,20 @@
             const crossPage = nxt.pageNum !== curr.pageNum;
             const nxtGap = crossPage ? 0 : (nxt.top - curr.bottom);
             const sameSmallFont = nxt.h <= origH + 0.6 && nxt.h < bodyH - 0.2;
-            const tightGap = crossPage || nxtGap < origH * 0.82;
+            const sameSizeFont = Math.abs(nxt.h - origH) <= 0.6;
+            const tightOrigGap = !crossPage && nxtGap < origH * 0.68;
+            const crossPageContinuation = crossPage && (
+              sameSmallFont ||
+              (sameSizeFont && (curr.right - minX) >= bodyW * 0.85 && !/[。！？]$/.test(nxtNorm) && nxtNorm.length <= 36)
+            );
+            const shouldMerge = crossPage
+              ? crossPageContinuation
+              : ((sameSmallFont && nxtGap < origH * 0.82) || (sameSizeFont && !origIsSmaller && tightOrigGap));
             if (
               !starRe.test(nxtNorm) &&
               !origRe.test(nxtNorm) &&
               !sectionRe.test(nxtNorm) &&
-              sameSmallFont &&
-              tightGap
+              shouldMerge
             ) {
               origText += nxtDisp;
               i++;
