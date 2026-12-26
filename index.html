@@ -2222,11 +2222,24 @@
           continue;
         }
 
-        // 2. Cover summary lines
+        // 2. Cover summary lines (v12: merges wrapped continuation lines like "本" / "0本" inside the same box)
         if (pg === 1 && summaryRe.test(norm)) {
           flushPara(); flushToc();
           if (!summaryLines.length) summaryPage = pg;
           summaryLines.push(disp);
+          continue;
+        } else if (
+          pg === 1 &&
+          summaryLines.length &&
+          samePageAsPrev &&
+          !sectionRe.test(norm) &&
+          !starRe.test(norm) &&
+          !origRe.test(norm) &&
+          !tocRe.test(norm) &&
+          l.h <= bodyH * 1.05 &&
+          vGap < Math.max(bodyH * 0.85, medianGap * 1.5)
+        ) {
+          summaryLines[summaryLines.length - 1] += disp;
           continue;
         } else if (summaryLines.length) {
           flushSummary();
